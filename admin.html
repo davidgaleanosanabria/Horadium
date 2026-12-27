@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#050403" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="description" content="Panel de custodia de HORARIUM · El Libro del Tiempo." />
+    <title>Panel del custodio · HORARIUM</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  </head>
+  <body class="admin-page">
+    <div class="admin-bg" aria-hidden="true">
+      <span class="admin-bg__ring admin-bg__ring--one"></span>
+      <span class="admin-bg__ring admin-bg__ring--two"></span>
+      <span class="admin-bg__glyph">C</span>
+    </div>
+
+    <!-- Verificación de sesión -->
+    <div class="admin-boot" id="admin-boot" role="status" aria-live="polite">
+      <div class="admin-boot__panel">
+        <span class="admin-boot__ring" aria-hidden="true"></span>
+        <p class="admin-boot__title">Cámara del Custodio</p>
+        <p class="admin-boot__text" id="admin-boot-text">Verificando tu sesión de administrador…</p>
+        <button class="admin-btn admin-btn--ghost admin-btn--sm" id="admin-boot-retry" type="button" hidden>
+          Reintentar
+        </button>
+      </div>
+    </div>
+
+    <div class="admin-shell" id="admin-shell">
+      <header class="admin-header">
+        <div class="admin-header__inner">
+          <a class="admin-brand" href="/" aria-label="HORARIUM, volver al códice público">
+            <span class="admin-brand__mark" aria-hidden="true">
+              <svg viewBox="0 0 64 64">
+                <circle cx="32" cy="32" r="26" fill="none" stroke="currentColor" stroke-width="1.2" />
+                <circle cx="32" cy="32" r="21" fill="none" stroke="currentColor" stroke-width="4" pathLength="12" stroke-dasharray="0.3 0.7" />
+                <path d="M32 18v15l9 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                <circle cx="32" cy="32" r="2.4" fill="currentColor" />
+              </svg>
+            </span>
+            <span class="admin-brand__text">
+              <span class="admin-brand__name">HORARIUM</span>
+              <span class="admin-brand__sub">Cámara del Custodio</span>
+            </span>
+          </a>
+          <div class="admin-header__account">
+            <span class="admin-user">
+              <span class="admin-user__pulse" aria-hidden="true"></span>
+              <span class="admin-user__name" id="admin-username"></span>
+              <span class="admin-user__role">Custodio</span>
+            </span>
+            <a class="admin-link" href="/">Ver códice</a>
+            <button class="admin-link admin-link--logout" id="admin-logout" type="button">Cerrar sesión</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="admin-main">
+        <section class="admin-hero" aria-labelledby="admin-title">
+          <div>
+            <p class="admin-eyebrow"><span aria-hidden="true"></span>Administración del códice</p>
+            <h1 id="admin-title">Custodia del <em>tiempo escrito</em></h1>
+            <p class="admin-hero__lede">
+              Revisa las almas pendientes, modera su inscripción y mantén en pie las Líneas de Raíces y la Rueda de las
+              Horas. Cada cambio queda sellado en el registro de auditoría.
+            </p>
+          </div>
+          <div class="admin-stats" id="admin-stats" aria-label="Resumen del códice">
+            <div class="admin-stat admin-stat--pending">
+              <span class="admin-stat__label">Pendientes de revisión</span>
+              <b class="admin-stat__value" id="stat-pending">—</b>
+            </div>
+            <div class="admin-stat">
+              <span class="admin-stat__label">Personajes aprobados</span>
+              <b class="admin-stat__value" id="stat-approved">—</b>
+            </div>
+            <div class="admin-stat">
+              <span class="admin-stat__label">Líneas de Raíces</span>
+              <b class="admin-stat__value" id="stat-lines">—</b>
+            </div>
+            <div class="admin-stat">
+              <span class="admin-stat__label">Usuarios inscritos</span>
+              <b class="admin-stat__value" id="stat-users">—</b>
+            </div>
+          </div>
+        </section>
+
+        <nav class="admin-tabs" role="tablist" aria-label="Secciones del panel">
+          <button class="admin-tab is-active" id="admin-tab-characters" type="button" role="tab" aria-selected="true" aria-controls="admin-panel-characters" data-admin-tab="characters">
+            <span>Personajes</span><span class="admin-tab__badge" data-tab-count="characters">0</span>
+          </button>
+          <button class="admin-tab" id="admin-tab-lines" type="button" role="tab" aria-selected="false" aria-controls="admin-panel-lines" data-admin-tab="lines" tabindex="-1">
+            <span>Líneas de Raíces</span><span class="admin-tab__badge" data-tab-count="lines">0</span>
+          </button>
+          <button class="admin-tab" id="admin-tab-hours" type="button" role="tab" aria-selected="false" aria-controls="admin-panel-hours" data-admin-tab="hours" tabindex="-1">
+            <span>Rueda de las Horas</span><span class="admin-tab__badge" data-tab-count="hours">0</span>
+          </button>
+          <button class="admin-tab" id="admin-tab-audit" type="button" role="tab" aria-selected="false" aria-controls="admin-panel-audit" data-admin-tab="audit" tabindex="-1">
+            <span>Registro de cambios</span><span class="admin-tab__badge" data-tab-count="audit">0</span>
+          </button>
+          <button class="admin-tab" id="admin-tab-users" type="button" role="tab" aria-selected="false" aria-controls="admin-panel-users" data-admin-tab="users" tabindex="-1">
+            <span>Usuarios</span><span class="admin-tab__badge" data-tab-count="users">0</span>
+          </button>
+        </nav>
+
+        <!-- ══════════════ PERSONAJES ══════════════ -->
+        <section class="admin-panel" id="admin-panel-characters" role="tabpanel" aria-labelledby="admin-tab-characters">
+          <header class="admin-panel__head">
+            <div>
+              <span class="admin-panel__kicker">Moderación de expedientes</span>
+              <h2>Personajes del códice</h2>
+              <p>Aprueba, rechaza, edita o restaura cualquier alma. Los personajes aprobados son visibles en el códice público.</p>
+            </div>
+            <div class="admin-panel__tools">
+              <label class="admin-search" for="character-search">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5" /><path d="m16 16 4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
+                <input id="character-search" type="search" placeholder="Buscar por nombre, creador o raíz…" autocomplete="off" />
+              </label>
+              <button class="admin-btn admin-btn--ghost admin-btn--sm" id="refresh-admin" type="button" data-cursor="Recargar">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.2M20 5v6h-6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                <span>Recargar</span>
+              </button>
+            </div>
+          </header>
+          <div class="admin-filters" id="character-filters" role="group" aria-label="Filtrar personajes por estado">
+            <button class="admin-filter is-active" type="button" data-char-filter="all" aria-pressed="true">Todos <span data-char-count="all">0</span></button>
+            <button class="admin-filter" type="button" data-char-filter="pendiente" aria-pressed="false">Pendientes <span data-char-count="pendiente">0</span></button>
+            <button class="admin-filter" type="button" data-char-filter="aprobado" aria-pressed="false">Aprobados <span data-char-count="aprobado">0</span></button>
+            <button class="admin-filter" type="button" data-char-filter="rechazado" aria-pressed="false">Rechazados <span data-char-count="rechazado">0</span></button>
+          </div>
+          <div class="admin-list" id="character-list" aria-live="polite"></div>
+        </section>
+
+        <!-- ══════════════ LÍNEAS DE RAÍCES ══════════════ -->
+        <section class="admin-panel" id="admin-panel-lines" role="tabpanel" aria-labelledby="admin-tab-lines" hidden>
+          <header class="admin-panel__head">
+            <div>
+              <span class="admin-panel__kicker">Raíces del códice</span>
+              <h2>Líneas de Raíces</h2>
+              <p>Las líneas agrupan almas bajo un mismo linaje. Su nombre siempre se guarda con el prefijo «Línea».</p>
+            </div>
+            <div class="admin-panel__tools">
+              <button class="admin-btn admin-btn--gold admin-btn--sm" id="new-line" type="button" data-cursor="Nueva">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
+                <span>Nueva línea</span>
+              </button>
+            </div>
+          </header>
+          <div class="admin-list" id="line-list" aria-live="polite"></div>
+        </section>
+
+        <!-- ══════════════ RUEDA DE LAS HORAS ══════════════ -->
+        <section class="admin-panel" id="admin-panel-hours" role="tabpanel" aria-labelledby="admin-tab-hours" hidden>
+          <header class="admin-panel__head">
+            <div>
+              <span class="admin-panel__kicker">Doce cámaras del tiempo</span>
+              <h2>Rueda de las Horas</h2>
+              <p>Cada hora define un arquetipo sugerido y un texto que se muestra en el códice público. Restaura una versión anterior si es necesario.</p>
+            </div>
+          </header>
+          <div class="admin-list admin-list--hours" id="hour-list" aria-live="polite"></div>
+        </section>
+
+        <!-- ══════════════ REGISTRO DE CAMBIOS ══════════════ -->
+        <section class="admin-panel" id="admin-panel-audit" role="tabpanel" aria-labelledby="admin-tab-audit" hidden>
+          <header class="admin-panel__head">
+            <div>
+              <span class="admin-panel__kicker">Trazabilidad del códice</span>
+              <h2>Registro de cambios</h2>
+              <p>Últimos 200 movimientos: quién hizo qué, cuándo y desde qué dirección. No se almacenan contraseñas ni tokens.</p>
+            </div>
+            <div class="admin-panel__tools">
+              <label class="admin-select" for="audit-filter">
+                <span class="visually-hidden">Filtrar por tipo de registro</span>
+                <select id="audit-filter">
+                  <option value="">Todos los registros</option>
+                  <option value="character">Personajes</option>
+                  <option value="line">Líneas de Raíces</option>
+                  <option value="hour">Horas</option>
+                  <option value="user">Usuarios y sesiones</option>
+                </select>
+              </label>
+            </div>
+          </header>
+          <div class="admin-list admin-list--audit" id="audit-list" aria-live="polite"></div>
+        </section>
+
+        <!-- ══════════════ USUARIOS ══════════════ -->
+        <section class="admin-panel" id="admin-panel-users" role="tabpanel" aria-labelledby="admin-tab-users" hidden>
+          <header class="admin-panel__head">
+            <div>
+              <span class="admin-panel__kicker">Inscriptores del códice</span>
+              <h2>Usuarios y roles</h2>
+              <p>Los custodios pueden moderar todo el códice. Los inscriptores solo editan sus propias almas y raíces. Nadie puede retirarse su propia custodia.</p>
+            </div>
+          </header>
+          <div class="admin-list" id="user-list" aria-live="polite"></div>
+        </section>
+      </main>
+
+      <footer class="admin-footer">
+        <span>HORARIUM · Cámara del Custodio</span>
+        <span>Todos los actos quedan registrados</span>
+      </footer>
+    </div>
+
+    <!-- Modal genérico del panel (edición, vista previa) -->
+    <div class="admin-modal" id="admin-modal" hidden>
+      <div class="admin-modal__backdrop" data-modal-close></div>
+      <div class="admin-modal__scroll">
+        <div class="admin-modal__dialog" id="admin-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-modal-title" tabindex="-1">
+          <button class="admin-modal__close" type="button" data-modal-close aria-label="Cerrar ventana">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
+          </button>
+          <div id="admin-modal-body"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="admin-toast" id="admin-toast" role="status" aria-live="polite">
+      <span class="admin-toast__mark" aria-hidden="true">✦</span>
+      <span id="admin-toast-msg"></span>
+    </div>
+
+    <script type="module" src="/src/admin.js"></script>
+  </body>
+</html>

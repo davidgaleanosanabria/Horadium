@@ -1,0 +1,17 @@
+# Dependencias y compilación
+node_modules/
+dist/
+
+# Datos y secretos locales
+data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.env
+.env.*
+!.env.example
+
+# Registros y artefactos de pruebas
+*.log
+api-test.log
+shots/
