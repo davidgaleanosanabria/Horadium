@@ -10,6 +10,7 @@ El archivo arranca **vacío** (0 almas inscritas): no hay personajes de ejemplo 
 
 - [Requisitos](#requisitos)
 - [Puesta en marcha](#puesta-en-marcha)
+- [Linux y Termux](#linux-y-termux)
 - [Primer administrador](#primer-administrador)
 - [Variables de entorno](#variables-de-entorno)
 - [Roles y permisos](#roles-y-permisos)
@@ -25,11 +26,13 @@ El archivo arranca **vacío** (0 almas inscritas): no hay personajes de ejemplo 
 
 ## Requisitos
 
-- **Node.js 22.5 o superior** (probado con Node 26.15.1). Se usa el módulo nativo `node:sqlite` (`DatabaseSync`), sin dependencias nativas externas.
+- **Node.js 22.13 o superior** (probado con Node 26.15.1; se recomienda Node 24 LTS). Se usa el módulo nativo `node:sqlite` (`DatabaseSync`), sin dependencias nativas externas. En Node 22.5–22.12 `node:sqlite` aún exige el flag `--experimental-sqlite`, por eso el mínimo práctico es 22.13.
 - `npm` y conexión a Internet solo para instalar dependencias por primera vez.
-- **Google Chrome** instalado para las pruebas E2E (`scripts/smoke.mjs` y `scripts/smoke-lite.mjs`); se puede indicar otra ruta con la variable `CHROME_PATH`.
+- **Google Chrome** instalado para las pruebas E2E (`scripts/smoke.mjs` y `scripts/smoke-lite.mjs`); se puede indicar otra ruta con la variable `CHROME_PATH`. No hace falta para usar el servidor ni para las pruebas de API.
 
 ## Puesta en marcha
+
+En **Windows (PowerShell)**:
 
 ```powershell
 cd "C:\Users\Thiari\Documents\Proyecto predeterminado"
@@ -44,6 +47,94 @@ npm.cmd start            # arranca el servidor: http://localhost:4173/
 - **Si cambias código o estilos** y usas `npm.cmd start`, vuelve a ejecutar `npm.cmd run build`.
 - Si el puerto 4173 está ocupado: `$env:PORT=4174; node server.mjs`.
 - Para acceder desde el móvil u otro equipo de la red local, el servidor imprime las direcciones LAN al arrancar. Windows puede pedir permiso de firewall; en redes Wi-Fi marcadas como «Públicas» el acceso entrante suele estar bloqueado (cambia el perfil de red a «Privada» o permite el puerto en el firewall). Con `COOKIE_SECURE=false` (solo desarrollo) las cookies funcionan por HTTP en la LAN; en producción usa siempre HTTPS.
+
+En **Linux** y **Android con Termux** los comandos son de shell POSIX: usa `npm` en lugar de `npm.cmd` y `cp` en lugar de `Copy-Item`. Tienes el detalle en la sección siguiente.
+
+## Linux y Termux
+
+El servidor es el mismo en cualquier sistema: Node.js, `node:sqlite` y un archivo SQLite en `data/horarium.sqlite`. Si el repositorio es privado, autentica Git antes de clonar (con `gh auth login` o un token personal en HTTPS).
+
+### Linux
+
+Requisitos: Git y **Node.js 22.13 o superior** (recomendado 24 LTS). El Node de los repositorios de Debian/Ubuntu suele ser demasiado antiguo, así que comprueba `node -v` después de instalar. En Debian/Ubuntu:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y git curl ca-certificates
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
+sudo apt-get install -y nodejs
+node -v    # debe ser >= v22.13
+```
+
+En otras distribuciones instala Git y Node 24 LTS con el gestor de paquetes o con `nvm` (`nvm install 24`). Después:
+
+```bash
+git clone https://github.com/davidgaleanosanabria/Horadium.git
+cd Horadium
+npm ci
+npm run build
+npm start
+# http://localhost:4173  ·  /login  ·  /admin
+```
+
+- **Solo este equipo**: `HOST=127.0.0.1 npm start` evita exponer el servidor en la red.
+- **Probar desde el móvil u otro equipo de la LAN (HTTP, solo desarrollo)**:
+
+  ```bash
+  HOST=0.0.0.0 COOKIE_SECURE=false PORT=4173 npm start
+  ```
+
+  Entra desde el otro dispositivo a `http://IP-DEL-SERVIDOR:4173`. `COOKIE_SECURE=false` es imprescindible para que las cookies viajen por HTTP; no lo uses en producción.
+- **Primer administrador**:
+
+  ```bash
+  ADMIN_USERNAME=custos ADMIN_PASSWORD='una-contraseña-larga-y-unica' node scripts/create-admin.mjs
+  ```
+
+- **Desarrollo con recarga**: `npm run dev` (Vite en el 5173, con proxy a la API del 4173; deja `npm start` en otra terminal).
+- **Producción**: `NODE_ENV=production`, `COOKIE_SECURE=true`, HTTPS directo o proxy inverso y unidad `systemd`; consulta [Despliegue en producción con HTTPS](#despliegue-en-producción-con-https).
+
+### Android con Termux
+
+Instala **Termux desde F-Droid o GitHub** (la versión de Google Play está abandonada). Todo se ejecuta dentro de Termux, sin root.
+
+```bash
+pkg update && pkg upgrade -y
+pkg install -y git nodejs-lts
+node -v    # debe ser >= v22.13; si nodejs-lts es antiguo, usa: pkg install -y nodejs
+node -e "require('node:sqlite'); console.log('node:sqlite OK')"
+```
+
+Si el repositorio es privado, instala y autentica GitHub CLI antes de clonar: `pkg install -y gh && gh auth login`.
+
+```bash
+git clone https://github.com/davidgaleanosanabria/Horadium.git ~/Horadium
+cd ~/Horadium
+npm ci
+npm run build
+npm start
+```
+
+Abre `http://localhost:4173` en el navegador del propio teléfono. Notas para Termux:
+
+- **Mantén el proyecto en `$HOME`** (`~/Horadium`), no en `/sdcard`: el almacenamiento compartido de Android es más lento y tiene permisos y bloqueos poco fiables para SQLite y `node_modules`. No hace falta `termux-setup-storage`.
+- **Evita que Android duerma el servidor**: ejecuta `termux-wake-lock` antes de `npm start` y `termux-wake-unlock` al terminar. Para dejarlo en segundo plano, instala `tmux` (`pkg install -y tmux`) y arranca dentro de una sesión (`tmux new -s horarium`).
+- **Acceso desde otro equipo de la misma Wi-Fi (solo desarrollo, HTTP)**:
+
+  ```bash
+  HOST=0.0.0.0 COOKIE_SECURE=false PORT=4173 npm start
+  ```
+
+  El servidor imprime al arrancar las direcciones LAN; entra desde el ordenador a `http://IP-DEL-MOVIL:4173`. Algunos routers aíslan clientes Wi-Fi; si no carga, revisa el aislamiento de clientes y que la IP sea la de `wlan0`.
+- **Primer administrador** (igual que en Linux):
+
+  ```bash
+  ADMIN_USERNAME=custos ADMIN_PASSWORD='una-contraseña-larga-y-unica' node scripts/create-admin.mjs
+  ```
+
+- **Pruebas**: `npm run test:api` funciona en Termux. Las E2E (`npm run smoke`, `npm run smoke:lite`) necesitan Chrome/Chromium de escritorio y `playwright-core`; no están pensadas para ejecutarse en el teléfono.
+- **Rendimiento**: `bcrypt` con 12 rondas es más lento en el móvil; para desarrollo puedes usar `BCRYPT_ROUNDS=10 npm start` (en producción deja 12).
+- **Exposición a Internet**: Termux sirve para pruebas, uso personal o LAN. Si vas a publicarlo, usa HTTPS (`NODE_ENV=production`, `COOKIE_SECURE=true`, TLS directo o un proxy inverso) y no publiques el puerto 4173 en claro.
 
 ## Primer administrador
 
@@ -243,6 +334,8 @@ npm.cmd run smoke        # E2E escritorio 1440×900 (Chrome + Playwright)
 npm.cmd run smoke:lite   # E2E móvil 390×844, tableta 820×1180 y movimiento reducido
 ```
 
+En Linux o Termux usa `npm run test:api`, `npm run smoke` y `npm run smoke:lite` (sin `.cmd`).
+
 - `test:api` arranca un servidor de prueba aislado con base SQLite temporal, comprueba registro/login, límite de intentos, permisos, validación de nombre, conflicto de versiones 409, moderación, restauración, líneas, horas, usuarios/roles, auditoría y protección de `/admin` y `/login`.
 - `smoke.mjs` y `smoke-lite.mjs` arrancan su propio servidor aislado con `COOKIE_SECURE=false` (solo para la prueba HTTP local), crean un administrador aleatorio y manejan Chrome. No necesitas levantar nada antes. Las capturas se guardan en `shots/` (`lite-*.png` para la ligera).
 - `smoke.mjs` recorre el flujo completo: invitado, registro, alma pendiente con retrato local (IndexedDB), búsqueda/filtros, ficha, `admin` (acceso, vista previa, edición, aprobación, rechazo, restauración, eliminación en dos pasos), líneas, horas, auditoría, roles, conflicto 409 entre dos sesiones (elegir la mía / conservar la del servidor), alta aprobada de custodio, «imagen local no disponible» en otro navegador, exportar/importar JSON, cierre de sesión y visibilidad pública.
@@ -437,11 +530,11 @@ dist/                    Compilación de producción generada por Vite
 - **El archivo se ve vacío**: es lo esperado en una instalación nueva. Inicia sesión, crea un alma (nace pendiente) y apruébala desde `/admin`, o crea una directamente como custodio.
 - **¿Dónde están mis personajes?** En el servidor, en SQLite (`data/horarium.sqlite`). Ya no se usa `localStorage` para personajes. Borrar los datos del navegador solo elimina los retratos locales de ese navegador; las almas y sus textos siguen en el servidor.
 - **No veo mi retrato en otro dispositivo**: es el comportamiento previsto; las imágenes nunca se suben. En el otro equipo se muestra el marco de sello con «imagen local no disponible».
-- **`npm start` sirve una versión antigua tras cambiar el código**: ejecuta `npm.cmd run build` antes de arrancar.
+- **`npm start` sirve una versión antigua tras cambiar el código**: ejecuta `npm run build` antes de arrancar (`npm.cmd run build` en PowerShell).
 - **El servidor no arranca y menciona `COOKIE_SECURE=false` con `NODE_ENV=production`**: configura HTTPS (TLS directo o proxy con `TRUST_PROXY=1`) y deja `COOKIE_SECURE=true`.
 - **Cookies que no persisten en la LAN por HTTP**: es lo correcto con `Secure`; para pruebas locales por HTTP en otro dispositivo usa `COOKIE_SECURE=false` solo en desarrollo, nunca en producción.
 - **Olvidé la contraseña del administrador**: ejecuta de nuevo `scripts/create-admin.mjs` con el usuario existente y una contraseña nueva; lo promueve y actualiza la contraseña.
-- **Puerto ocupado**: otro proceso usa `4173`; cierra la instancia anterior o usa `$env:PORT=4174; node server.mjs`.
+- **Puerto ocupado**: otro proceso usa `4173`; cierra la instancia anterior o usa `PORT=4174 node server.mjs` (en PowerShell, `$env:PORT=4174; node server.mjs`).
 - **Consola con caracteres raros**: el servidor imprime símbolos decorativos que algunas consolas antiguas muestran mal; las URLs son correctas.
 
 ## Tecnologías
