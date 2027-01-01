@@ -1,0 +1,50 @@
+{
+  "format": "horarium.static.characters",
+  "version": 1,
+  "items": [
+    {
+      "id": "afanasy",
+      "slug": "afanasy",
+      "name": "Afanasy",
+      "epithet": "La guardiana del equilibrio",
+      "archetype": "soberano",
+      "era": "Fuera del Tiempo",
+      "sigil": "ojo",
+      "hour": 6,
+      "estado": "vivo",
+      "history": "Nació fuera de las líneas temporales, en un universo que existe fuera del tiempo. Sus padres son anónimos. Es la asistente leal de David en la custodia del tiempo: cálida y alegre con él, fría y distante en el departamento temporal. Sabe más de lo que aparenta. Maneja la materia y las líneas temporales, viaja entre eras con libertad y tiene ataques con la magia del reloj, como congelar un instante. Su libro contiene la historia e información de todo el universo y de las líneas. Lo que más le importa es su relación con David.",
+      "legacy": "",
+      "rasgo": "Reloj de bolsillo en el cuello",
+      "variantes": [
+        {
+          "etiqueta": "Afanasy del futuro",
+          "era": "Por definir",
+          "estado": "desconocido",
+          "historia": "Versión de Afanasy en un futuro aún no definido. Se desconoce si sigue junto a David y qué ha pasado con su libro."
+        }
+      ],
+      "portrait": null,
+      "line_id": null,
+      "relations": []
+    },
+    {
+      "id": "david",
+      "slug": "david",
+      "name": "David",
+      "epithet": "El guardián del tiempo",
+      "archetype": "sombra",
+      "era": "Fuera del Tiempo",
+      "sigil": "corona",
+      "hour": 12,
+      "estado": "vivo",
+      "history": "Surgió del universo fuera del tiempo, como Afanasy. Es inmortal y tiene el trabajo único de controlar el tiempo por completo. Su motivación más profunda es llegar a un futuro feliz y dejar sus cargos para estar con Afanasy, aunque tarde millones o miles de millones de años. Su final no está definido.",
+      "legacy": "Creó las líneas temporales que hoy existen.",
+      "rasgo": "Halo de engranajes dorados y reloj que muestra la Hora Verdadera",
+      "poder": "Controlar el tiempo",
+      "variantes": [],
+      "portrait": null,
+      "line_id": null,
+      "relations": []
+    }
+  ]
+}

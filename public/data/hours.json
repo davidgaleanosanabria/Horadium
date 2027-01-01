@@ -1,0 +1,78 @@
+{
+  "format": "horarium.static.hours",
+  "version": 1,
+  "items": [
+    {
+      "n": 1,
+      "name": "La Primera Chispa",
+      "text": "Aquí aguardan quienes encienden mundos dormidos y no temen quemarse en el intento. Su nombre será la primera luz que despierte al códice.",
+      "archetype": "soberano"
+    },
+    {
+      "n": 2,
+      "name": "El Pacto de la Brisa",
+      "text": "Voces que juran lealtad a lo invisible y descubren, demasiado tarde, que el viento recuerda cada promesa que los mortales olvidan.",
+      "archetype": "errante"
+    },
+    {
+      "n": 3,
+      "name": "El Espejo Roto",
+      "text": "Almas que aprenden a leer lo que aún no ha ocurrido, aunque el precio sea no volver a mirarse igual en ningún reflejo.",
+      "archetype": "oraculo"
+    },
+    {
+      "n": 4,
+      "name": "La Corona de Ceniza",
+      "text": "Reyes y reinas de lo que fue, dispuestos a gobernar de nuevo aunque el trono esté hecho de recuerdos y la corona pese más que el olvido.",
+      "archetype": "soberano"
+    },
+    {
+      "n": 5,
+      "name": "El Camino Sin Mapas",
+      "text": "Viajeros que hacen del extravío una brújula y de cada extraño un capítulo por escribir. Nunca llegan; siempre encuentran.",
+      "archetype": "errante"
+    },
+    {
+      "n": 6,
+      "name": "El Ojo que No Duerme",
+      "text": "Vigilantes de lo oculto, atados a una verdad que brilla demasiado para ser mirada de frente y arde demasiado para ser callada.",
+      "archetype": "oraculo"
+    },
+    {
+      "n": 7,
+      "name": "La Herida Abierta",
+      "text": "Aquellos que nacieron de una herida y decidieron convertir el dolor en una lengua propia. Nadie que los escuche volverá a ser el mismo.",
+      "archetype": "sombra"
+    },
+    {
+      "n": 8,
+      "name": "El Reloj Roto",
+      "text": "Rebeldes que rompen el orden de las horas para salvar a quien el tiempo ya había sentenciado. Su crimen fue querer demasiado.",
+      "archetype": "sombra"
+    },
+    {
+      "n": 9,
+      "name": "El Nombre Pronunciado",
+      "text": "La hora en que una palabra dicha en voz baja cambia el destino de una dinastía entera. Cuidado con el nombre que elijas: el códice escucha.",
+      "archetype": "soberano"
+    },
+    {
+      "n": 10,
+      "name": "La Puerta Entreabierta",
+      "text": "Exploradores del límite: ni aquí ni allá, siempre a un paso de cruzar lo que nadie ha cruzado. Su sombra pertenece a dos mundos.",
+      "archetype": "errante"
+    },
+    {
+      "n": 11,
+      "name": "El Silencio Dorado",
+      "text": "Mentes que escuchan el porvenir en el silencio y solo hablan cuando el mundo está listo para oírlas. Su profecía siempre llega tarde.",
+      "archetype": "oraculo"
+    },
+    {
+      "n": 12,
+      "name": "El Último Compás",
+      "text": "Para quienes bailan con el final sin pedir clemencia ni perdón. La última hora también es una promesa: todo lo que cae vuelve a empezar.",
+      "archetype": "sombra"
+    }
+  ]
+}

@@ -32,25 +32,19 @@ import Lenis from 'lenis';
 
 import {
   ARCHETYPES,
-  ERAS,
+  CHARACTERS_SEED,
+  CHARACTER_STATUS,
   HOURS,
   ROMANS,
   SIGILS,
+  createId,
   formatChronicleDate,
   formatLongDate,
+  readStoredCharacters,
+  writeStoredCharacters,
 } from './data.js';
-import { api, ApiError } from './api.js';
-import { escapeHTML, stripAccents, formatDateTime, formatBytes, statusLabel } from './ui.js';
-import {
-  compressImage,
-  deleteImage,
-  getImageURL,
-  getImageUsage,
-  isQuotaError,
-  newImageId,
-  saveImage,
-} from './imageStore.js';
-import { downloadBackup, parseBackup } from './backup.js';
+import { escapeHTML, stripAccents } from './ui.js';
+import { loadCodex, normalizeCharacterList, portraitUrl } from './content.js';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -68,34 +62,31 @@ const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').match
 const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
 const root = document.documentElement;
 
-const FALLBACK_HOURS = HOURS.map((hour) => ({ ...hour, version: 1, can_restore: false }));
+const FALLBACK_HOURS = HOURS.map((hour) => ({
+  ...hour,
+  roman: hour.roman || ROMANS[hour.n - 1] || String(hour.n),
+}));
 
 const state = {
   characters: [],
+  baseCharacters: [],
+  localCharacters: [],
+  baseIds: new Set(),
   lines: [],
   hours: [],
-  user: null,
   filter: 'all',
+  statusFilter: 'all',
   query: '',
   viewingId: null,
+  viewingVariant: null,
   hour: 1,
   activeSection: 'portada',
-  editingId: null,
-  editVersion: null,
-  originalImageId: null,
-  editRelations: [],
-  formImage: { kind: 'none' },
-  conflict: null,
-  submitting: false,
-  resolvingConflict: false,
-  importing: false,
   dataLoaded: false,
 };
 
 let lenis = null;
 let infoTl = null;
 let toastTimer = null;
-let deleteTimer = null;
 
 // ─────────────────────────────────────────────────────────────
 //  Toast
@@ -135,7 +126,7 @@ function showToast(message) {
 }
 
 // ─────────────────────────────────────────────────────────────
-//  Servidor, sesión y datos del códice
+//  Horas y datos estáticos del códice
 // ─────────────────────────────────────────────────────────────
 
 function currentHours() {
@@ -153,271 +144,92 @@ function hourLabel(n) {
   return `Hora ${roman} · ${hour.name}`;
 }
 
-function redirectToLogin() {
-  window.location.assign(`/login?next=${encodeURIComponent('/#archivo')}`);
+function normalizeStatus(value) {
+  return Object.hasOwn(CHARACTER_STATUS, value) ? value : 'vivo';
 }
 
-async function loadServerState() {
-  const [session, hoursRes, linesRes, charsRes] = await Promise.allSettled([
-    api.me(),
-    api.getHours(),
-    api.getLines(),
-    api.getCharacters(),
-  ]);
-  state.user = session.status === 'fulfilled' ? session.value.user || null : null;
-  if (hoursRes.status === 'fulfilled') {
-    state.hours = (hoursRes.value.hours || []).map((hour) => ({
-      ...hour,
-      roman: ROMANS[hour.n - 1] || String(hour.n),
-    }));
+function statusLabel(value) {
+  return CHARACTER_STATUS[normalizeStatus(value)]?.label || 'Vivo';
+}
+
+function statusBadgeMarkup(value, extraClass = '') {
+  const estado = normalizeStatus(value);
+  const mark = estado === 'desconocido' ? '<span class="status-badge__mark" aria-hidden="true">?</span>' : '';
+  const classes = ['status-badge', `status-badge--${estado}`, extraClass].filter(Boolean).join(' ');
+  return `<span class="${classes}" data-estado="${estado}">${mark}<span>${escapeHTML(statusLabel(estado))}</span></span>`;
+}
+
+function setStatusBadge(node, value, extraClass = '') {
+  if (!node) return;
+  const estado = normalizeStatus(value);
+  node.className = ['status-badge', `status-badge--${estado}`, extraClass].filter(Boolean).join(' ');
+  node.dataset.estado = estado;
+  const mark = estado === 'desconocido' ? '<span class="status-badge__mark" aria-hidden="true">?</span>' : '';
+  node.innerHTML = `${mark}<span>${escapeHTML(statusLabel(estado))}</span>`;
+}
+
+function prepareLocalRecords(records) {
+  if (!Array.isArray(records)) return [];
+  return records
+    .filter((record) => record && typeof record === 'object')
+    .map((record) => (typeof record.id === 'string' && record.id.trim() ? record : { ...record, id: createId() }));
+}
+
+function mergeBaseAndLocal(base, local) {
+  const merged = [];
+  const seen = new Set();
+  for (const character of base) {
+    if (seen.has(character.id)) continue;
+    seen.add(character.id);
+    merged.push(character);
   }
-  if (linesRes.status === 'fulfilled') state.lines = linesRes.value.lines || [];
-  if (charsRes.status === 'fulfilled') state.characters = charsRes.value.characters || [];
-  state.dataLoaded = hoursRes.status === 'fulfilled' && linesRes.status === 'fulfilled' && charsRes.status === 'fulfilled';
-  return state.dataLoaded;
-}
-
-async function refreshCharacters() {
-  const res = await api.getCharacters();
-  state.characters = res.characters || [];
-  renderArchive();
-}
-
-async function refreshLines() {
-  const res = await api.getLines();
-  state.lines = res.lines || [];
-  refreshFormChoices();
-  return state.lines;
-}
-
-function renderMobileAccount() {
-  const host = $('#mobile-account');
-  if (!host) return;
-  if (!state.user) {
-    host.innerHTML = `<p class="mobile-menu__account-label">Sesión · Invitado</p>
-      <p class="mobile-menu__account-text">Inicia sesión para inscribir almas y ver tus expedientes pendientes de revisión.</p>
-      <a class="btn btn--gold btn--sm" href="/login"><span class="btn__label">Iniciar sesión</span></a>`;
-    return;
+  for (const character of local) {
+    if (seen.has(character.id)) continue;
+    seen.add(character.id);
+    merged.push(character);
   }
-  const roleLabel = state.user.role === 'admin' ? 'Custodio del códice' : 'Inscriptor';
-  host.innerHTML = `<p class="mobile-menu__account-label">Sesión · ${roleLabel}</p>
-    <p class="mobile-menu__account-text">Conectado como <b>${escapeHTML(state.user.username)}</b></p>
-    <div class="mobile-menu__account-actions">
-      ${state.user.role === 'admin' ? '<a class="btn btn--ghost btn--sm" href="/admin"><span class="btn__label">Panel del custodio</span></a>' : ''}
-      <button class="btn btn--ghost btn--sm" type="button" data-logout><span class="btn__label">Cerrar sesión</span></button>
-    </div>`;
+  return merged;
 }
 
-function applySessionUI() {
-  const user = state.user;
-  const loginLink = $('#session-login');
-  const userBox = $('#session-user');
-  const username = $('#session-username');
-  const adminLink = $('#session-admin');
-
-  if (loginLink) loginLink.hidden = Boolean(user);
-  if (userBox) userBox.hidden = !user;
-  if (username) username.textContent = user ? user.username : '';
-  if (adminLink) adminLink.hidden = !user || user.role !== 'admin';
-
-  $$('[data-open-form]').forEach((button) => {
-    const label = $('.btn__label', button);
-    if (!label) return;
-    const base = button.dataset.label || 'Inscribir alma';
-    label.textContent = user ? base : 'Inicia sesión para inscribir';
-    button.dataset.guest = user ? 'false' : 'true';
-  });
-
-  renderMobileAccount();
+function refreshCharacters() {
+  state.characters = mergeBaseAndLocal(state.baseCharacters, state.localCharacters);
 }
 
-async function handleLogout() {
+async function loadStaticState() {
+  let base = [];
+  let lines = [];
+  let hours = FALLBACK_HOURS;
+  let warningCount = 0;
+
   try {
-    await api.logout();
+    const data = await loadCodex();
+    const warnings = Array.isArray(data?.warnings) ? data.warnings : [];
+    warningCount = warnings.length;
+    if (warnings.length) console.warn('HORARIUM · avisos al cargar el códice:', warnings);
+    hours = Array.isArray(data?.hours) && data.hours.length ? data.hours : FALLBACK_HOURS;
+    lines = Array.isArray(data?.lines) ? data.lines : [];
+    base = Array.isArray(data?.characters) ? data.characters : [];
   } catch (error) {
-    if (error instanceof ApiError && error.status === 401) {
-      // La sesión ya había caducado en el servidor.
-    } else {
-      showToast(error?.message || 'No se pudo cerrar la sesión. Inténtalo de nuevo.');
-      return;
-    }
+    console.warn('HORARIUM · no se pudieron cargar los datos del códice:', error);
   }
-  state.user = null;
-  state.conflict = null;
-  state.editingId = null;
-  state.editVersion = null;
-  state.originalImageId = null;
-  state.resolvingConflict = false;
-  resetFormImage();
-  state.editRelations = [];
-  renderFormRelations();
-  if (modalState.active) closeModal(true, true);
-  state.viewingId = null;
-  applySessionUI();
-  try {
-    await loadServerState();
-  } catch {
-    // Se conserva lo que ya estuviera en pantalla.
+
+  if (base.length === 0) {
+    base = normalizeCharacterList(CHARACTERS_SEED, lines);
   }
-  renderArchive();
-  refreshImageUsage();
-  showToast('Sesión cerrada. El códice vuelve a mostrar solo los expedientes aprobados.');
-}
 
-function initSessionUI() {
-  document.addEventListener('click', (event) => {
-    const logout = event.target.closest?.('[data-logout]');
-    if (!logout) return;
-    event.preventDefault();
-    if (logout.dataset.busy === 'true') return;
-    logout.dataset.busy = 'true';
-    handleLogout().finally(() => {
-      logout.dataset.busy = 'false';
-    });
-  });
-}
+  state.hours = hours;
+  state.lines = lines;
+  state.baseCharacters = base;
+  state.baseIds = new Set(base.map((character) => character.id));
 
-async function refreshImageUsage({ warn = false } = {}) {
-  const node = $('#image-usage');
-  const usage = await getImageUsage();
-  if (node) {
-    const suffix = usage.count
-      ? ` · ${usage.count} ${usage.count === 1 ? 'retrato' : 'retratos'}`
-      : '';
-    node.textContent = `Retratos locales: ${formatBytes(usage.bytes)}${suffix}`;
-    node.classList.toggle('is-warning', usage.nearLimit);
-    node.title = usage.quota
-      ? `Almacenamiento del navegador: ${formatBytes(usage.used)} de ${formatBytes(usage.quota)} (${Math.round((usage.ratio || 0) * 100)} %).`
-      : 'Espacio ocupado por los retratos guardados en este navegador.';
-  }
-  if (warn && usage.nearLimit) {
-    showToast('El almacenamiento local del navegador está casi lleno. Exporta tus retratos o libera espacio para seguir guardando imágenes.');
-  }
-  return usage;
-}
-
-// ── Copia de seguridad JSON ──────────────────────────────────
-
-function handleExportCodex() {
-  try {
-    const payload = downloadBackup({ characters: state.characters, lines: state.lines, hours: currentHours() });
-    showToast(
-      `Copia exportada: ${payload.characters.length} ${payload.characters.length === 1 ? 'expediente' : 'expedientes'} y ${payload.lines.length} ${payload.lines.length === 1 ? 'línea' : 'líneas'}.`
-    );
-  } catch {
-    showToast('No se pudo exportar la copia del códice.');
-  }
-}
-
-async function handleImportFile(file) {
-  const input = $('#import-codex');
-  if (!file || state.importing) {
-    if (input) input.value = '';
-    return;
-  }
-  if (!state.user) {
-    showToast('Inicia sesión para importar una copia: las almas importadas quedan pendientes de revisión.');
-    redirectToLogin();
-    return;
-  }
-  state.importing = true;
-  try {
-    if (file.size > 5 * 1024 * 1024) {
-      showToast('El archivo de copia es demasiado grande (máximo 5 MB).');
-      return;
-    }
-    let parsed;
-    try {
-      parsed = parseBackup(await file.text());
-    } catch (error) {
-      showToast(error?.message || 'El archivo no contiene una copia válida del códice.');
-      return;
-    }
-    if (!parsed.characters.length && !parsed.lines.length) {
-      showToast('La copia no contiene expedientes ni líneas que importar.');
-      return;
-    }
-
-    showToast('Importando la copia del códice…');
-    let linesCreated = 0;
-    let linesSkipped = 0;
-    let charsCreated = 0;
-    let charsSkipped = parsed.skipped || 0;
-
-    const lineByName = new Map(state.lines.map((line) => [line.name.toLowerCase(), line.id]));
-    for (const line of parsed.lines) {
-      const key = line.name.toLowerCase();
-      const fullName = (/^l[ií]nea\s+/i.test(line.name) ? line.name : `Línea ${line.name}`).toLowerCase();
-      if (lineByName.has(key) || lineByName.has(fullName)) {
-        linesSkipped += 1;
-        continue;
-      }
-      try {
-        const res = await api.createLine(line);
-        lineByName.set(res.line.name.toLowerCase(), res.line.id);
-        state.lines.push(res.line);
-        linesCreated += 1;
-      } catch {
-        linesSkipped += 1;
-      }
-    }
-
-    const idByName = new Map(state.characters.map((character) => [character.name.toLowerCase(), character.id]));
-    for (const item of parsed.characters) {
-      const key = item.name.toLowerCase();
-      if (idByName.has(key)) {
-        charsSkipped += 1;
-        continue;
-      }
-      const lineId = item.line_name ? lineByName.get(item.line_name.toLowerCase()) || null : null;
-      const relations = [];
-      for (const relation of item.relations || []) {
-        const targetId = idByName.get(relation.character_name.toLowerCase());
-        if (targetId) relations.push({ character_id: targetId, label: relation.label });
-      }
-      try {
-        const res = await api.createCharacter({
-          name: item.name,
-          epithet: item.epithet,
-          archetype: item.archetype,
-          era: item.era,
-          sigil: item.sigil,
-          history: item.history,
-          legacy: item.legacy,
-          hour: item.hour,
-          line_id: lineId,
-          image_id: null,
-          relations,
-        });
-        idByName.set(key, res.character.id);
-        charsCreated += 1;
-      } catch {
-        charsSkipped += 1;
-      }
-    }
-
-    await Promise.all([refreshLines().catch(() => {}), refreshCharacters().catch(() => {})]);
-    const parts = [
-      `${charsCreated} ${charsCreated === 1 ? 'expediente' : 'expedientes'}`,
-      `${linesCreated} ${linesCreated === 1 ? 'línea' : 'líneas'}`,
-    ];
-    let message = `Importación completada: ${parts.join(' y ')} añadidos.`;
-    if (charsSkipped || linesSkipped) message += ` ${charsSkipped + linesSkipped} omitidos por duplicados o inválidos.`;
-    if (state.user?.role !== 'admin' && charsCreated > 0) message += ' Los expedientes quedan pendientes de revisión.';
-    showToast(message);
-  } finally {
-    state.importing = false;
-    if (input) input.value = '';
-  }
-}
-
-function initBackupTools() {
-  $('#export-codex')?.addEventListener('click', handleExportCodex);
-  const input = $('#import-codex');
-  input?.addEventListener('change', () => {
-    const file = input.files?.[0];
-    handleImportFile(file);
-  });
+  const rawLocal = prepareLocalRecords(readStoredCharacters());
+  const normalizedLocal = normalizeCharacterList(rawLocal, lines).filter(
+    (character) => !state.baseIds.has(character.id)
+  );
+  state.localCharacters = normalizedLocal;
+  refreshCharacters();
+  state.dataLoaded = state.characters.length > 0 && warningCount === 0;
+  return state.characters;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -582,94 +394,22 @@ function buildFilters() {
     .join('');
 }
 
-function buildFormOptions() {
-  const archetypeSelect = $('#f-archetype');
-  const eraSelect = $('#f-era');
-  const picker = $('#sigil-picker');
-
-  if (archetypeSelect) {
-    archetypeSelect.innerHTML = Object.entries(ARCHETYPES)
-      .map(([key, value]) => `<option value="${key}">${escapeHTML(value.label)}</option>`)
-      .join('');
-  }
-
-  if (eraSelect) {
-    eraSelect.innerHTML = ERAS.map((era) => `<option value="${escapeHTML(era)}">${escapeHTML(era)}</option>`).join('');
-    eraSelect.value = 'Era Actual';
-  }
-
-  if (picker) {
-    picker.innerHTML = Object.entries(SIGILS)
+function buildStatusFilters() {
+  const host = $('#status-filters');
+  if (!host) return;
+  const defs = [
+    { key: 'all', label: 'Todos' },
+    ...Object.entries(CHARACTER_STATUS).map(([key, value]) => ({ key, label: value.plural })),
+  ];
+  host.innerHTML =
+    '<span class="filters__label" aria-hidden="true">Estado</span>' +
+    defs
       .map(
-        ([key, sigil], index) => `<button class="sigil-option${index === 0 ? ' is-active' : ''}" type="button" role="radio" aria-checked="${
-          index === 0
-        }" data-sigil="${key}" aria-label="${escapeHTML(sigil.label)}">
-          <span class="sigil-option__icon">${sigil.svg}</span>
-          <span class="sigil-option__label">${escapeHTML(sigil.label)}</span>
-        </button>`
+        (def) => `<button class="filter filter--status${def.key === 'all' ? ' is-active' : ''}" type="button" data-status-filter="${def.key}" aria-pressed="${
+          def.key === 'all'
+        }"><span>${def.label}</span><span class="filter__count" data-status-count="${def.key}">0</span></button>`
       )
       .join('');
-  }
-
-  state.formImage = state.formImage || { kind: 'none' };
-  refreshFormChoices();
-}
-
-function refreshFormChoices() {
-  const hourSelect = $('#f-hour');
-  if (hourSelect) {
-    const previous = hourSelect.value;
-    hourSelect.innerHTML = [
-      '<option value="">Sin hora asignada</option>',
-      ...currentHours().map((hour) => {
-        const roman = hour.roman || ROMANS[hour.n - 1] || String(hour.n);
-        return `<option value="${hour.n}">Hora ${escapeHTML(roman)} · ${escapeHTML(hour.name)}</option>`;
-      }),
-    ].join('');
-    if (previous) hourSelect.value = previous;
-  }
-
-  const lineSelect = $('#f-line');
-  if (lineSelect) {
-    const previous = lineSelect.value;
-    lineSelect.innerHTML = [
-      '<option value="">Sin raíz</option>',
-      ...state.lines.map((line) => {
-        const suffix = line.status !== 'aprobado' ? ` · ${statusLabel(line.status).toLowerCase()}` : '';
-        return `<option value="${escapeHTML(line.id)}">${escapeHTML(line.name)}${escapeHTML(suffix)}</option>`;
-      }),
-    ].join('');
-    if (previous) lineSelect.value = previous;
-  }
-
-  const relationSelect = $('#f-relation-target');
-  if (relationSelect) {
-    const previous = relationSelect.value;
-    const excluded = new Set([state.editingId, ...state.editRelations.map((relation) => relation.character_id)].filter(Boolean));
-    const candidates = state.characters.filter((character) => !excluded.has(character.id));
-    relationSelect.innerHTML = candidates.length
-      ? candidates
-          .map(
-            (character) =>
-              `<option value="${escapeHTML(character.id)}">${escapeHTML(character.name)}${
-                character.owner_name ? ` · ${escapeHTML(character.owner_name)}` : ''
-              }</option>`
-          )
-          .join('')
-      : '<option value="">No hay otras almas disponibles</option>';
-    if (previous && candidates.some((character) => character.id === previous)) relationSelect.value = previous;
-  }
-}
-
-function ensureLineOption(lineId, lineName) {
-  const select = $('#f-line');
-  if (!select || !lineId) return;
-  if (!Array.from(select.options).some((option) => option.value === lineId)) {
-    const option = document.createElement('option');
-    option.value = lineId;
-    option.textContent = lineName || 'Raíz no disponible';
-    select.appendChild(option);
-  }
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -1513,7 +1253,7 @@ function initSeals() {
 }
 
 // ─────────────────────────────────────────────────────────────
-//  Archivo de almas (servidor del códice)
+//  Archivo de almas (códice estático)
 // ─────────────────────────────────────────────────────────────
 
 function refreshScrollTriggersSoon() {
@@ -1530,17 +1270,20 @@ function getVisibleCharacters() {
     .map((character, index) => ({ character, folio: index + 1 }))
     .filter(({ character }) => {
       if (state.filter !== 'all' && character.archetype !== state.filter) return false;
+      if (state.statusFilter !== 'all' && normalizeStatus(character.estado) !== state.statusFilter) return false;
       if (!tokens.length) return true;
       const haystack = stripAccents(
         [
           character.name,
           character.epithet,
           character.era,
+          statusLabel(character.estado),
           ARCHETYPES[character.archetype]?.label || '',
           SIGILS[character.sigil]?.label || '',
           character.history,
           character.legacy,
-          character.owner_name,
+          character.rasgo,
+          character.poder,
           character.line_name,
           character.hour ? hourLabel(character.hour) : '',
         ].join(' ')
@@ -1555,18 +1298,14 @@ function characterCardMarkup(character, folio, index) {
   const sigil = SIGILS[character.sigil] || SIGILS.sol;
   const source = character.legacy || character.history || 'Expediente sellado. La historia aún aguarda ser leída.';
   const excerpt = source.length > 170 ? `${source.slice(0, 166).trimEnd()}…` : source;
-  const pending = Boolean(character.status) && character.status !== 'aprobado';
-  const statusBadge = pending
-    ? `<span class="char-card__badge char-card__badge--${escapeHTML(character.status)}">${escapeHTML(statusLabel(character.status))}</span>`
-    : '';
+  const footMeta = character.hour ? hourLabel(character.hour) : character.era;
 
-  return `<article class="char-card${pending ? ' char-card--unapproved' : ''}" data-id="${escapeHTML(character.id)}" data-cursor="Abrir" tabindex="0" role="button" aria-label="Abrir expediente de ${escapeHTML(character.name)}${pending ? ` (${escapeHTML(statusLabel(character.status))})` : ''}" style="--i: ${index}">
+  return `<article class="char-card" data-id="${escapeHTML(character.id)}" data-cursor="Abrir" tabindex="0" role="button" aria-label="Abrir expediente de ${escapeHTML(character.name)}" style="--i: ${index}">
     <span class="char-card__edge" aria-hidden="true"></span>
     <header class="char-card__head">
       <span class="char-card__folio">Expediente ${pad(folio)}</span>
       <span class="char-card__era">${escapeHTML(character.era)}</span>
     </header>
-    ${statusBadge}
     <div class="char-card__crest">
       <span class="char-card__sigil">${sigil.svg}</span>
       <span class="char-card__sello">Sello de ${escapeHTML(String(sigil.label || '').toLowerCase())}</span>
@@ -1577,8 +1316,8 @@ function characterCardMarkup(character, folio, index) {
     <p class="char-card__excerpt">${escapeHTML(excerpt)}</p>
     <footer class="char-card__foot">
       <span class="char-card__meta">
-        <span class="char-card__date">${escapeHTML(formatChronicleDate(character.created_at))}</span>
-        <span class="char-card__by">Inscrito por <b>${escapeHTML(character.owner_name || '—')}</b></span>
+        <span class="char-card__date">${statusBadgeMarkup(character.estado, 'status-badge--sm')}</span>
+        <span class="char-card__by">${escapeHTML(footMeta)}</span>
       </span>
       <span class="char-card__open">Abrir expediente
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -1607,24 +1346,36 @@ function renderArchive({ animateNew = null } = {}) {
   if (descTail) {
     descTail.innerHTML =
       total === 0
-        ? 'Por ahora, el códice contiene una sola verdad: <strong>aún no hay nadie inscrito.</strong>'
+        ? 'Por ahora, el códice contiene una sola verdad: <strong>aún no hay ningún expediente.</strong>'
         : total === 1
-          ? 'Una sola alma ha empezado a escribirlo: <strong>su folio ya no está en blanco.</strong>'
-          : 'Cada alma inscrita ocupa un folio: <strong>el códice ya no está en blanco.</strong>';
+          ? 'Una sola alma habita el códice: <strong>su folio ya tiene historia.</strong>'
+          : 'Cada alma ocupa un folio: <strong>el códice guarda su memoria.</strong>';
   }
 
   const counts = { all: total, soberano: 0, errante: 0, oraculo: 0, sombra: 0 };
+  const statusCounts = { all: total, vivo: 0, muerto: 0, desconocido: 0 };
   state.characters.forEach((character) => {
     counts[character.archetype] = (counts[character.archetype] || 0) + 1;
+    const estado = normalizeStatus(character.estado);
+    statusCounts[estado] = (statusCounts[estado] || 0) + 1;
   });
 
-  $$('.filter').forEach((button) => {
+  $$('#filters .filter').forEach((button) => {
     const key = button.dataset.filter || 'all';
     const active = key === state.filter;
     button.classList.toggle('is-active', active);
     button.setAttribute('aria-pressed', active ? 'true' : 'false');
     const badge = $('[data-filter-count]', button);
     if (badge) badge.textContent = String(counts[key] ?? 0);
+  });
+
+  $$('#status-filters .filter').forEach((button) => {
+    const key = button.dataset.statusFilter || 'all';
+    const active = key === state.statusFilter;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-pressed', active ? 'true' : 'false');
+    const badge = $('[data-status-count]', button);
+    if (badge) badge.textContent = String(statusCounts[key] ?? 0);
   });
 
   const visible = getVisibleCharacters();
@@ -1811,808 +1562,18 @@ function trapFocus(event, modal) {
 }
 
 // ─────────────────────────────────────────────────────────────
-//  Formulario: inscribir o editar un alma
-// ─────────────────────────────────────────────────────────────
-
-let selectedSigil = 'sol';
-let imageWorkToken = 0;
-let charImageToken = 0;
-
-function setSigil(value, { focus = false } = {}) {
-  if (!SIGILS[value]) return;
-  selectedSigil = value;
-  $$('.sigil-option').forEach((button) => {
-    const active = button.dataset.sigil === value;
-    button.classList.toggle('is-active', active);
-    button.setAttribute('aria-checked', active ? 'true' : 'false');
-    button.tabIndex = active ? 0 : -1;
-    if (active && focus) button.focus({ preventScroll: true });
-  });
-}
-
-function initSigilPicker() {
-  const picker = $('#sigil-picker');
-  if (!picker) return;
-  setSigil('sol');
-
-  picker.addEventListener('click', (event) => {
-    const button = event.target.closest?.('.sigil-option');
-    if (button) setSigil(button.dataset.sigil);
-  });
-
-  picker.addEventListener('keydown', (event) => {
-    const keys = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'];
-    if (!keys.includes(event.key)) return;
-    event.preventDefault();
-    const order = Object.keys(SIGILS);
-    const current = order.indexOf(selectedSigil);
-    const direction = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : -1;
-    setSigil(order[(current + direction + order.length) % order.length], { focus: true });
-  });
-}
-
-function clearNameError() {
-  const input = $('#f-name');
-  const error = $('#f-name-error');
-  if (error) error.textContent = '';
-  if (input) input.removeAttribute('aria-invalid');
-}
-
-function clearFormError() {
-  const node = $('#form-error');
-  if (!node) return;
-  node.hidden = true;
-  node.textContent = '';
-}
-
-function showFormError(message) {
-  const node = $('#form-error');
-  if (!node) return;
-  node.textContent = message || 'No se pudo guardar el expediente. Inténtalo de nuevo.';
-  node.hidden = false;
-}
-
-// ── Retrato local del formulario (IndexedDB) ─────────────────
-
-function setImageError(message = '') {
-  const error = $('#f-image-error');
-  if (error) error.textContent = message;
-  const input = $('#f-image');
-  if (input) input.setAttribute('aria-invalid', message ? 'true' : 'false');
-}
-
-function renderFormImage() {
-  const frame = $('#f-image-frame');
-  const preview = $('#f-image-preview');
-  const placeholder = $('#f-image-placeholder');
-  const placeholderText = placeholder?.querySelector('span');
-  const label = $('#f-image-label');
-  const remove = $('#f-image-remove');
-  const img = state.formImage || { kind: 'none' };
-  const hasImage = img.kind === 'new' || img.kind === 'existing';
-
-  if (frame) frame.dataset.state = img.kind === 'processing' ? 'processing' : hasImage ? 'ready' : 'empty';
-  if (placeholderText) placeholderText.textContent = img.kind === 'processing' ? 'Procesando retrato…' : 'Sin retrato';
-  if (placeholder) placeholder.hidden = hasImage;
-  if (label) label.textContent = img.kind === 'processing' ? 'Procesando…' : hasImage ? 'Cambiar imagen' : 'Elegir imagen';
-  if (remove) remove.hidden = !hasImage;
-  if (!preview) return;
-
-  preview.hidden = !hasImage;
-  if (!hasImage) {
-    preview.removeAttribute('src');
-    delete preview.dataset.imageId;
-    delete preview.dataset.loaded;
-    return;
-  }
-
-  const previewId = img.id || '';
-  if (preview.dataset.imageId === previewId && (preview.dataset.loaded === 'true' || preview.dataset.loaded === 'loading')) return;
-
-  preview.dataset.imageId = previewId;
-  preview.dataset.loaded = 'loading';
-  preview.hidden = true;
-  getImageURL(previewId)
-    .then((url) => {
-      if (preview.dataset.imageId !== previewId) return;
-      const current = state.formImage || {};
-      if (current.kind !== 'new' && current.kind !== 'existing') return;
-      if ((current.id || '') !== previewId) return;
-      if (!url) {
-        preview.dataset.loaded = 'missing';
-        if (placeholder) placeholder.hidden = false;
-        if (placeholderText) placeholderText.textContent = 'imagen local no disponible';
-        if (frame) frame.dataset.state = 'missing';
-        return;
-      }
-      preview.dataset.loaded = 'true';
-      preview.src = url;
-      preview.hidden = false;
-      if (frame) frame.dataset.state = 'ready';
-    })
-    .catch(() => {
-      if (preview.dataset.imageId !== previewId) return;
-      preview.dataset.loaded = 'missing';
-      if (placeholder) placeholder.hidden = false;
-      if (placeholderText) placeholderText.textContent = 'imagen local no disponible';
-      if (frame) frame.dataset.state = 'missing';
-    });
-}
-
-function resetFormImage({ cleanup = true } = {}) {
-  imageWorkToken += 1;
-  const img = state.formImage;
-  if (cleanup && img) {
-    if (img.kind === 'new' && img.id) deleteImage(img.id).catch(() => {});
-    if (img.kind === 'processing' && img.previous?.kind === 'new' && img.previous.id) {
-      deleteImage(img.previous.id).catch(() => {});
-    }
-  }
-  state.formImage = { kind: 'none' };
-  setImageError('');
-  renderFormImage();
-}
-
-async function handleImageSelect(file) {
-  const input = $('#f-image');
-  if (!file) {
-    if (input) input.value = '';
-    return;
-  }
-  const token = ++imageWorkToken;
-  const previous = state.formImage && state.formImage.kind !== 'processing' ? state.formImage : { kind: 'none' };
-  setImageError('');
-  state.formImage = { kind: 'processing' };
-  renderFormImage();
-
-  try {
-    const result = await compressImage(file);
-    const id = newImageId();
-    await saveImage(id, result.blob);
-    if (token !== imageWorkToken) {
-      // El formulario se cerró o se eligió otra imagen mientras se procesaba.
-      deleteImage(id).catch(() => {});
-      return;
-    }
-    if (previous.kind === 'new' && previous.id && previous.id !== id) {
-      deleteImage(previous.id).catch(() => {});
-    }
-    state.formImage = {
-      kind: 'new',
-      id,
-      bytes: result.bytes,
-      width: result.width,
-      height: result.height,
-      type: result.type,
-    };
-    renderFormImage();
-    refreshImageUsage().catch(() => {});
-  } catch (error) {
-    if (token !== imageWorkToken) return;
-    state.formImage = previous;
-    setImageError(
-      isQuotaError(error)
-        ? 'El almacenamiento local del navegador está lleno. Libera espacio o quita algún retrato antes de guardar este.'
-        : error?.message || 'No se pudo procesar la imagen. Prueba con otra.'
-    );
-    renderFormImage();
-  } finally {
-    if (input) input.value = '';
-  }
-}
-
-function initFormImage() {
-  const input = $('#f-image');
-  const remove = $('#f-image-remove');
-
-  input?.addEventListener('change', () => {
-    const file = input.files?.[0];
-    if (file) handleImageSelect(file);
-  });
-
-  remove?.addEventListener('click', () => {
-    const current = state.formImage || { kind: 'none' };
-    if (current.kind === 'processing') return;
-    setImageError('');
-    if (current.kind === 'new') {
-      imageWorkToken += 1;
-      if (current.id) deleteImage(current.id).catch(() => {});
-      if (state.originalImageId) {
-        state.formImage = { kind: 'existing', id: state.originalImageId };
-      } else {
-        state.formImage = { kind: 'none' };
-      }
-      refreshImageUsage().catch(() => {});
-    } else {
-      state.formImage = { kind: 'none' };
-    }
-    renderFormImage();
-  });
-}
-
-// ── Vínculos del formulario ──────────────────────────────────
-
-function renderFormRelations() {
-  const list = $('#f-relations-list');
-  if (!list) return;
-  if (!state.editRelations.length) {
-    list.innerHTML = '';
-    return;
-  }
-  list.innerHTML = state.editRelations
-    .map((relation, index) => {
-      const name = relation.name || 'Alma desconocida';
-      return `<li class="relations__item">
-        <span class="relations__text"><b>${escapeHTML(name)}</b>${relation.label ? ` · ${escapeHTML(relation.label)}` : ''}</span>
-        <button class="relations__remove" type="button" data-remove-relation="${index}" aria-label="Quitar vínculo con ${escapeHTML(name)}">Quitar</button>
-      </li>`;
-    })
-    .join('');
-}
-
-function initRelations() {
-  const addButton = $('#f-relation-add');
-  const labelInput = $('#f-relation-label');
-  const targetSelect = $('#f-relation-target');
-  const list = $('#f-relations-list');
-
-  const addRelation = () => {
-    const targetId = targetSelect?.value || '';
-    if (!targetId) {
-      showToast('No hay otra alma disponible para vincular. Inscribe otra primero.');
-      return;
-    }
-    if (state.editRelations.length >= 20) {
-      showToast('Un expediente no puede tener más de 20 vínculos.');
-      return;
-    }
-    if (state.editRelations.some((relation) => relation.character_id === targetId)) {
-      showToast('Ese vínculo ya está añadido.');
-      return;
-    }
-    const target = state.characters.find((character) => character.id === targetId);
-    const label = (labelInput?.value || '').replace(/\s+/g, ' ').trim().slice(0, 60);
-    state.editRelations.push({ character_id: targetId, label, name: target?.name || 'Alma desconocida' });
-    if (labelInput) labelInput.value = '';
-    renderFormRelations();
-    refreshFormChoices();
-    targetSelect?.focus({ preventScroll: true });
-  };
-
-  addButton?.addEventListener('click', addRelation);
-  labelInput?.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter') return;
-    event.preventDefault();
-    addRelation();
-  });
-
-  list?.addEventListener('click', (event) => {
-    const remove = event.target.closest?.('[data-remove-relation]');
-    if (!remove) return;
-    const index = Number(remove.dataset.removeRelation);
-    if (!Number.isInteger(index) || index < 0 || index >= state.editRelations.length) return;
-    state.editRelations.splice(index, 1);
-    renderFormRelations();
-    refreshFormChoices();
-    targetSelect?.focus({ preventScroll: true });
-  });
-}
-
-// ── Apertura, envío y cierre del formulario ──────────────────
-
-function cancelFormState() {
-  resetFormImage();
-  state.editingId = null;
-  state.editVersion = null;
-  state.originalImageId = null;
-  state.editRelations = [];
-  renderFormRelations();
-  clearFormError();
-  clearNameError();
-  setSubmitting(false);
-}
-
-function setSubmitting(busy, busyLabel = '') {
-  state.submitting = busy;
-  const submit = $('#form-submit');
-  const label = $('#form-submit-label');
-  if (!submit) return;
-  submit.disabled = busy;
-  submit.classList.toggle('is-busy', busy);
-  if (busy) {
-    if (label) submit.dataset.restoreLabel = label.textContent || '';
-    if (label && busyLabel) label.textContent = busyLabel;
-  } else if (label && submit.dataset.restoreLabel) {
-    label.textContent = submit.dataset.restoreLabel;
-    delete submit.dataset.restoreLabel;
-  }
-}
-
-function openFormModal({ editId = null } = {}) {
-  const modal = $('#form-modal');
-  const form = $('#character-form');
-  if (!modal || !form) return;
-
-  if (!state.user) {
-    redirectToLogin();
-    return;
-  }
-
-  let character = null;
-  if (editId) {
-    character = state.characters.find((item) => item.id === editId) || null;
-    if (!character) {
-      showToast('El expediente ya no está disponible. Se recargará el archivo.');
-      refreshCharacters().catch(() => {});
-      return;
-    }
-    if (state.user.role !== 'admin' && character.owner_id !== state.user.id) {
-      showToast('Solo quien inscribió este expediente o un custodio puede editarlo.');
-      return;
-    }
-  }
-
-  form.reset();
-  clearNameError();
-  clearFormError();
-  setSubmitting(false);
-  resetFormImage();
-  state.conflict = null;
-
-  state.editingId = character ? character.id : null;
-  state.editVersion = character ? character.version : null;
-  state.originalImageId = character ? character.image_id || null : null;
-  state.editRelations = character
-    ? (Array.isArray(character.relations) ? character.relations : [])
-        .filter((relation) => relation && relation.related_character_id)
-        .map((relation) => ({
-          character_id: relation.related_character_id,
-          label: relation.label || '',
-          name: relation.related_name || '',
-        }))
-    : [];
-
-  buildFormOptions();
-  renderFormRelations();
-
-  const isAdmin = state.user.role === 'admin';
-  const kicker = $('#form-kicker');
-  const title = $('#form-title');
-  const desc = $('#form-desc');
-  const note = $('#form-note');
-  const submitLabel = $('#form-submit-label');
-
-  if (character) {
-    const folio = Math.max(1, state.characters.findIndex((item) => item.id === character.id) + 1);
-    if (kicker) kicker.innerHTML = `Editar expediente · Folio <span id="form-folio">${pad(folio)}</span>`;
-    if (title) title.innerHTML = 'Editar <em>un alma</em>';
-    if (desc) {
-      desc.textContent = isAdmin
-        ? 'Ajusta los sellos del expediente. Cada cambio incrementa su versión y queda anotado en el registro de cambios del códice.'
-        : 'Ajusta los sellos de tu expediente. Los cambios se guardan al instante en el servidor del códice y conservan su estado de revisión.';
-    }
-    if (note) {
-      note.innerHTML =
-        '<span aria-hidden="true">※</span> Si otra sesión guardó antes que tú, se mostrarán ambas versiones para que elijas. El retrato sigue guardado solo en tu navegador.';
-    }
-    if (submitLabel) submitLabel.textContent = 'Guardar cambios';
-
-    if ($('#f-name')) $('#f-name').value = character.name || '';
-    if ($('#f-epithet')) $('#f-epithet').value = character.epithet || '';
-    if ($('#f-archetype')) $('#f-archetype').value = ARCHETYPES[character.archetype] ? character.archetype : 'soberano';
-    if ($('#f-era')) $('#f-era').value = ERAS.includes(character.era) ? character.era : 'Era Actual';
-    if ($('#f-story')) $('#f-story').value = character.history || '';
-    if ($('#f-legacy')) $('#f-legacy').value = character.legacy || '';
-    if (character.line_id) {
-      ensureLineOption(character.line_id, character.line_name || 'Línea de Raíces');
-      if ($('#f-line')) $('#f-line').value = character.line_id;
-    } else if ($('#f-line')) {
-      $('#f-line').value = '';
-    }
-    if ($('#f-hour')) $('#f-hour').value = character.hour ? String(character.hour) : '';
-
-    setSigil(SIGILS[character.sigil] ? character.sigil : 'sol');
-    state.formImage = character.image_id ? { kind: 'existing', id: character.image_id } : { kind: 'none' };
-  } else {
-    const folio = Math.max(1, state.characters.length + 1);
-    if (kicker) kicker.innerHTML = `Nuevo expediente · Folio <span id="form-folio">${pad(folio)}</span>`;
-    if (title) title.innerHTML = 'Inscribir <em>un alma</em>';
-    if (desc) {
-      desc.textContent = isAdmin
-        ? 'Rellena los sellos esenciales. Como custodio del códice, el expediente que inscribas quedará aprobado de inmediato y visible para todo el mundo.'
-        : 'Rellena los sellos esenciales. Tu expediente quedará «pendiente de revisión» hasta que un custodio lo apruebe; podrás consultarlo y editarlo mientras tanto.';
-    }
-    if (note) {
-      note.innerHTML = isAdmin
-        ? '<span aria-hidden="true">※</span> El expediente se guarda aprobado en el servidor del códice. El retrato queda solo en tu navegador.'
-        : '<span aria-hidden="true">※</span> El expediente se guarda en el servidor del códice. El retrato queda solo en tu navegador.';
-    }
-    if (submitLabel) submitLabel.textContent = 'Sellar en el códice';
-
-    if ($('#f-archetype')) $('#f-archetype').value = 'soberano';
-    if ($('#f-era')) $('#f-era').value = 'Era Actual';
-    if ($('#f-hour')) $('#f-hour').value = '';
-    if ($('#f-line')) $('#f-line').value = '';
-    if ($('#f-story')) $('#f-story').value = '';
-    if ($('#f-legacy')) $('#f-legacy').value = '';
-    setSigil('sol');
-    state.formImage = { kind: 'none' };
-  }
-
-  renderFormImage();
-  openModal(modal, character ? '.modal__close' : '#f-name');
-}
-
-function collectCharacterPayload() {
-  const img = state.formImage || { kind: 'none' };
-  const hasImage = img.kind === 'new' || img.kind === 'existing';
-  const hourValue = $('#f-hour')?.value || '';
-  const lineValue = $('#f-line')?.value || '';
-  return {
-    name: ($('#f-name')?.value || '').replace(/\s+/g, ' ').trim(),
-    epithet: ($('#f-epithet')?.value || '').replace(/\s+/g, ' ').trim(),
-    archetype: $('#f-archetype')?.value || 'soberano',
-    era: $('#f-era')?.value || 'Era Actual',
-    sigil: SIGILS[selectedSigil] ? selectedSigil : 'sol',
-    hour: hourValue ? Number(hourValue) : null,
-    line_id: lineValue || null,
-    image_id: hasImage ? img.id || null : null,
-    history: ($('#f-story')?.value || '').trim(),
-    legacy: ($('#f-legacy')?.value || '').trim(),
-    relations: state.editRelations.map((relation) => ({ character_id: relation.character_id, label: relation.label || '' })),
-  };
-}
-
-function shakeField(input) {
-  if (!input || reduceMotion) return;
-  const field = input.closest('.field');
-  if (!field) return;
-  gsap.fromTo(field, { x: -7 }, { x: 0, duration: 0.5, ease: 'elastic.out(1, 0.3)', clearProps: 'transform' });
-}
-
-function handleFormApiError(error) {
-  if (error instanceof ApiError) {
-    if (error.status === 401) {
-      showToast('Tu sesión ha caducado. Inicia sesión de nuevo para guardar el expediente.');
-      redirectToLogin();
-      return;
-    }
-    const fields = error.fields && typeof error.fields === 'object' ? error.fields : null;
-    if (fields) {
-      const general = [];
-      let nameMessage = '';
-      Object.entries(fields).forEach(([key, value]) => {
-        const message = Array.isArray(value) ? value.filter(Boolean).join(' ') : String(value || '');
-        if (!message) return;
-        if (key === 'name') nameMessage = message;
-        else general.push(message);
-      });
-      if (nameMessage) {
-        const nameInput = $('#f-name');
-        const nameError = $('#f-name-error');
-        if (nameError) nameError.textContent = nameMessage;
-        if (nameInput) {
-          nameInput.setAttribute('aria-invalid', 'true');
-          nameInput.focus({ preventScroll: true });
-          shakeField(nameInput);
-        }
-      }
-      if (general.length) showFormError(general.join(' '));
-      else if (!nameMessage) showFormError(error.message);
-      return;
-    }
-    if (error.status === 404) {
-      showFormError('El expediente ya no existe en el códice. Cierra el formulario y recarga el archivo.');
-      return;
-    }
-    showFormError(error.message || 'No se pudo guardar el expediente. Inténtalo de nuevo.');
-    return;
-  }
-  showFormError('No se pudo conectar con el servidor del códice. Comprueba tu conexión e inténtalo de nuevo.');
-}
-
-async function finishFormSuccess(character, { editing = false, originalImageId = null } = {}) {
-  const savedImageId = character?.image_id || null;
-  if (originalImageId && originalImageId !== savedImageId) {
-    deleteImage(originalImageId).catch(() => {});
-  }
-
-  // La imagen nueva ya está referenciada por el expediente en el servidor: no debe borrarse.
-  imageWorkToken += 1;
-  state.formImage = { kind: 'none' };
-  state.editingId = null;
-  state.editVersion = null;
-  state.originalImageId = null;
-  state.editRelations = [];
-  state.conflict = null;
-  renderFormRelations();
-  renderFormImage();
-  clearFormError();
-  clearNameError();
-
-  if (modalState.active) closeModal(false, true);
-
-  await refreshCharacters().catch(() => {});
-  refreshImageUsage({ warn: true }).catch(() => {});
-
-  const name = character?.name || 'El alma';
-  let message;
-  if (editing) {
-    message = `«${name}» ha sido actualizado en el códice.`;
-  } else if (character?.status === 'pendiente') {
-    message = `«${name}» ha sido inscrito y queda pendiente de revisión por un custodio.`;
-  } else {
-    message = `«${name}» ha sido inscrito en el códice.`;
-  }
-  showToast(message);
-
-  if (!editing) {
-    window.setTimeout(() => {
-      scrollToTarget($('#archivo'));
-    }, 420);
-  }
-}
-
-async function handleFormSubmit(event) {
-  event.preventDefault();
-  if (state.submitting) return;
-
-  const nameInput = $('#f-name');
-  const nameError = $('#f-name-error');
-  if (!nameInput) return;
-
-  clearNameError();
-  clearFormError();
-
-  const name = nameInput.value.replace(/\s+/g, ' ').trim();
-  if (!name) {
-    if (nameError) nameError.textContent = 'Toda alma necesita un nombre antes de ser inscrita.';
-    nameInput.setAttribute('aria-invalid', 'true');
-    nameInput.focus({ preventScroll: true });
-    shakeField(nameInput);
-    return;
-  }
-  if (Array.from(name).length > 42) {
-    if (nameError) nameError.textContent = 'El nombre no puede superar los 42 caracteres.';
-    nameInput.setAttribute('aria-invalid', 'true');
-    nameInput.focus({ preventScroll: true });
-    shakeField(nameInput);
-    return;
-  }
-
-  if (!state.user) {
-    redirectToLogin();
-    return;
-  }
-  if (state.formImage?.kind === 'processing') {
-    setImageError('El retrato aún se está procesando. Espera un momento antes de sellar.');
-    return;
-  }
-
-  const payload = collectCharacterPayload();
-  const editingId = state.editingId;
-  const version = state.editVersion;
-  const originalImageId = state.originalImageId;
-
-  setSubmitting(true, editingId ? 'Guardando cambios…' : 'Sellando en el códice…');
-  try {
-    const result = editingId
-      ? await api.updateCharacter(editingId, { ...payload, version })
-      : await api.createCharacter(payload);
-    await finishFormSuccess(result.character, { editing: Boolean(editingId), originalImageId });
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 409 && error.code === 'version_conflict' && error.current && editingId) {
-      openConflict({ id: editingId, payload: { ...payload, version }, current: error.current, originalImageId });
-      return;
-    }
-    handleFormApiError(error);
-  } finally {
-    setSubmitting(false);
-  }
-}
-
-function initForm() {
-  const form = $('#character-form');
-  if (!form) return;
-
-  initSigilPicker();
-  initFormImage();
-  initRelations();
-  form.addEventListener('submit', handleFormSubmit);
-  $('#f-name')?.addEventListener('input', clearNameError);
-}
-
-// ─────────────────────────────────────────────────────────────
-//  Conflicto de versiones (409): comparar y elegir
-// ─────────────────────────────────────────────────────────────
-
-function relationSummary(relations, { payload = false } = {}) {
-  if (!Array.isArray(relations) || !relations.length) return 'Sin vínculos';
-  return relations
-    .map((relation) => {
-      const name = payload
-        ? state.characters.find((character) => character.id === relation.character_id)?.name || 'Alma desconocida'
-        : relation.related_name || relation.related_character_id || 'Alma desconocida';
-      return relation.label ? `${name} · ${relation.label}` : name;
-    })
-    .join('; ');
-}
-
-function conflictFactsMarkup(data, { payload = false } = {}) {
-  const record = data || {};
-  const archetype = ARCHETYPES[record.archetype]?.label || record.archetype || '—';
-  const sigil = SIGILS[record.sigil]?.label || record.sigil || '—';
-  const hourText = record.hour ? hourLabel(record.hour) : 'Sin hora asignada';
-  const lineText = payload
-    ? record.line_id
-      ? state.lines.find((line) => line.id === record.line_id)?.name || 'Raíz no disponible'
-      : 'Sin raíz'
-    : record.line_name || 'Sin raíz';
-  const history = (record.history || '').trim();
-  const historyExcerpt = history ? (history.length > 170 ? `${history.slice(0, 166).trimEnd()}…` : history) : '—';
-  const legacy = (record.legacy || '').trim() || '—';
-  const facts = [
-    ['Nombre', record.name || '—'],
-    ['Epíteto', record.epithet || 'Sin epíteto'],
-    ['Arquetipo', archetype],
-    ['Era', record.era || '—'],
-    ['Sello', sigil],
-    ['Hora de la rueda', hourText],
-    ['Línea de Raíces', lineText],
-    ['Retrato local', record.image_id ? 'Sí, guardado en este navegador' : 'Sin retrato'],
-    ['Historia', historyExcerpt],
-    ['Legado', legacy],
-    ['Vínculos', relationSummary(record.relations, { payload })],
-  ];
-  if (!payload && record.version !== undefined && record.version !== null) {
-    facts.push(['Versión', String(record.version)]);
-  }
-  const wide = new Set(['Historia', 'Legado', 'Vínculos']);
-  return facts
-    .map(
-      ([term, value]) =>
-        `<div class="conflict__fact${wide.has(term) ? ' conflict__fact--wide' : ''}"><dt>${escapeHTML(term)}</dt><dd>${escapeHTML(value)}</dd></div>`
-    )
-    .join('');
-}
-
-function setConflictBusy(busy) {
-  state.resolvingConflict = busy;
-  const modal = $('#conflict-modal');
-  if (!modal) return;
-  ['#conflict-use-server', '#conflict-use-mine'].forEach((selector) => {
-    const button = $(selector, modal);
-    if (button) button.disabled = busy;
-  });
-  const label = $('#conflict-use-mine .btn__label', modal);
-  if (!label) return;
-  if (busy) {
-    if (!label.dataset.idle) label.dataset.idle = label.textContent || '';
-    label.textContent = 'Guardando…';
-  } else if (label.dataset.idle) {
-    label.textContent = label.dataset.idle;
-    delete label.dataset.idle;
-  }
-}
-
-function openConflict({ id, payload, current, originalImageId = null }) {
-  const modal = $('#conflict-modal');
-  if (!modal || !current) return;
-  state.conflict = { id, payload, current, originalImageId, newImageId: state.formImage?.kind === 'new' ? state.formImage.id : null };
-
-  const mine = $('#conflict-mine-facts');
-  const server = $('#conflict-server-facts');
-  if (mine) mine.innerHTML = conflictFactsMarkup(payload, { payload: true });
-  if (server) server.innerHTML = conflictFactsMarkup(current, { payload: false });
-  const error = $('#conflict-error');
-  if (error) {
-    error.hidden = true;
-    error.textContent = '';
-  }
-  openModal(modal, '#conflict-use-server');
-}
-
-function abandonConflict() {
-  const conflict = state.conflict;
-  if (!conflict) return;
-  state.conflict = null;
-  if (conflict.newImageId && state.formImage?.id !== conflict.newImageId) {
-    deleteImage(conflict.newImageId).catch(() => {});
-  }
-  cancelFormState();
-  refreshCharacters().catch(() => {});
-  refreshImageUsage().catch(() => {});
-  showToast('Edición descartada sin cambios. El archivo muestra ahora la versión más reciente del expediente.');
-}
-
-function initConflictModal() {
-  const keepServer = $('#conflict-use-server');
-  const keepMine = $('#conflict-use-mine');
-  const modal = $('#conflict-modal');
-
-  keepServer?.addEventListener('click', () => {
-    if (state.resolvingConflict) return;
-    if (!state.conflict) {
-      if (handleModalDismiss(modal)) closeModal();
-      return;
-    }
-    state.conflict = null;
-    cancelFormState();
-    refreshCharacters().catch(() => {});
-    refreshImageUsage().catch(() => {});
-    closeModal(false, true);
-    showToast('Se conserva la versión del servidor. Tu edición local se ha descartado.');
-  });
-
-  keepMine?.addEventListener('click', async () => {
-    const conflict = state.conflict;
-    if (!conflict || state.resolvingConflict) return;
-    const errorNode = $('#conflict-error');
-    if (errorNode) {
-      errorNode.hidden = true;
-      errorNode.textContent = '';
-    }
-    setConflictBusy(true);
-    try {
-      const res = await api.updateCharacter(conflict.id, { ...conflict.payload, version: conflict.current.version });
-      state.conflict = null;
-      await finishFormSuccess(res.character, { editing: true, originalImageId: conflict.originalImageId });
-      showToast(`«${res.character.name}» se ha guardado sobre la versión más reciente del expediente.`);
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 409 && error.code === 'version_conflict' && error.current) {
-        conflict.current = error.current;
-        const server = $('#conflict-server-facts');
-        if (server) server.innerHTML = conflictFactsMarkup(error.current, { payload: false });
-        showToast('Otra sesión volvió a guardar antes. Se muestra la versión más reciente para que compares de nuevo.');
-        return;
-      }
-      if (error instanceof ApiError && error.status === 401) {
-        showToast('Tu sesión ha caducado. Inicia sesión de nuevo para guardar el expediente.');
-        redirectToLogin();
-        return;
-      }
-      let message = 'No se pudo guardar la versión. Inténtalo de nuevo.';
-      if (error instanceof ApiError) {
-        if (error.fields && typeof error.fields === 'object') {
-          const details = Object.values(error.fields).filter(Boolean).join(' ');
-          if (details) message = details;
-        } else if (error.message) {
-          message = error.message;
-        }
-      } else {
-        message = 'No se pudo conectar con el servidor del códice. Inténtalo de nuevo.';
-      }
-      if (errorNode) {
-        errorNode.textContent = message;
-        errorNode.hidden = false;
-      }
-    } finally {
-      setConflictBusy(false);
-    }
-  });
-}
-
-// ─────────────────────────────────────────────────────────────
 //  Expediente individual
 // ─────────────────────────────────────────────────────────────
 
-function resetDeleteButton() {
-  const button = $('#char-delete');
-  if (!button) return;
-  window.clearTimeout(deleteTimer);
-  button.dataset.confirm = 'false';
-  button.classList.remove('is-confirming');
-  const label = $('.btn__label', button);
-  if (label) label.textContent = 'Retirar del códice';
-}
+let charImageToken = 0;
 
 function showMissingPortrait(frame, media, caption, sigil) {
   frame.dataset.state = 'missing';
   media.innerHTML = `<div class="sheet-portrait__missing">
     <span class="sheet-portrait__seal" aria-hidden="true">${sigil.svg}</span>
-    <span class="sheet-portrait__missing-text">imagen local no disponible</span>
+    <span class="sheet-portrait__missing-text">retrato no disponible</span>
   </div>`;
-  if (caption) caption.textContent = 'El retrato está guardado en el navegador de quien inscribió el alma.';
+  if (caption) caption.textContent = 'El retrato no está disponible.';
 }
 
 function renderCharacterPortrait(character) {
@@ -2622,8 +1583,8 @@ function renderCharacterPortrait(character) {
   const token = ++charImageToken;
   if (!frame || !media) return;
 
-  const imageId = character.image_id || null;
-  if (!imageId) {
+  const url = character.portrait ? portraitUrl(character.portrait) : null;
+  if (!url) {
     frame.hidden = true;
     frame.dataset.state = 'none';
     media.innerHTML = '';
@@ -2634,30 +1595,87 @@ function renderCharacterPortrait(character) {
   const sigil = SIGILS[character.sigil] || SIGILS.sol;
   frame.hidden = false;
   frame.dataset.state = 'loading';
-  media.innerHTML = '<span class="sheet-portrait__loading">Buscando retrato local…</span>';
-  if (caption) caption.textContent = '';
+  media.innerHTML = '<span class="sheet-portrait__loading">Buscando retrato…</span>';
+  if (caption) caption.textContent = 'Retrato del códice';
 
-  getImageURL(imageId)
-    .then((url) => {
-      if (token !== charImageToken) return;
-      if (!url) {
-        showMissingPortrait(frame, media, caption, sigil);
-        return;
-      }
-      frame.dataset.state = 'ready';
-      media.innerHTML = '';
-      const img = document.createElement('img');
-      img.className = 'sheet-portrait__img';
-      img.src = url;
-      img.alt = `Retrato de ${character.name}`;
-      img.loading = 'lazy';
-      media.appendChild(img);
-      if (caption) caption.textContent = 'Retrato local · visible solo en este navegador';
+  const img = document.createElement('img');
+  img.className = 'sheet-portrait__img';
+  img.src = url;
+  img.alt = `Retrato de ${character.name}`;
+  img.loading = 'lazy';
+  img.addEventListener('load', () => {
+    if (token !== charImageToken) return;
+    frame.dataset.state = 'ready';
+  });
+  img.addEventListener('error', () => {
+    if (token !== charImageToken) return;
+    showMissingPortrait(frame, media, caption, sigil);
+  });
+  media.innerHTML = '';
+  media.appendChild(img);
+}
+
+function renderVariants(character) {
+  const wrap = $('#char-variants-wrap');
+  const list = $('#char-variants-list');
+  if (!wrap || !list) return;
+  const variants = Array.isArray(character.variantes) ? character.variantes : [];
+  wrap.hidden = variants.length === 0;
+  if (variants.length === 0) {
+    list.innerHTML = '';
+    return;
+  }
+  list.innerHTML = variants
+    .map((variant, index) => {
+      const estado = normalizeStatus(variant.estado);
+      return `<button class="variant-card" type="button" data-variant-index="${index}" aria-label="Abrir variante ${escapeHTML(variant.etiqueta)}">
+        <span class="variant-card__head">
+          <span class="variant-card__label">${escapeHTML(variant.etiqueta)}</span>
+          ${statusBadgeMarkup(estado, 'status-badge--sm')}
+        </span>
+        <span class="variant-card__era">${escapeHTML(variant.era || 'Por definir')}</span>
+        <span class="variant-card__history">${escapeHTML(variant.historia || 'Sin historia registrada.')}</span>
+      </button>`;
     })
-    .catch(() => {
-      if (token !== charImageToken) return;
-      showMissingPortrait(frame, media, caption, sigil);
-    });
+    .join('');
+}
+
+function showMainCharacterView() {
+  const mainView = $('#char-main-view');
+  const variantView = $('#char-variant-view');
+  if (mainView) mainView.hidden = false;
+  if (variantView) variantView.hidden = true;
+  const dialog = $('#char-modal .modal__dialog');
+  if (dialog) dialog.setAttribute('aria-labelledby', 'char-name');
+  state.viewingVariant = null;
+}
+
+function openVariantView(character, index) {
+  const variant = character?.variantes?.[Number(index)];
+  if (!variant) return;
+  const mainView = $('#char-main-view');
+  const variantView = $('#char-variant-view');
+  if (!mainView || !variantView) return;
+
+  state.viewingVariant = Number(index);
+  mainView.hidden = true;
+  variantView.hidden = false;
+
+  const setText = (selector, text) => {
+    const node = $(selector);
+    if (node) node.textContent = text;
+  };
+  setText('#variant-parent', `Variante de ${character.name}`);
+  setText('#variant-label', variant.etiqueta || 'Variante');
+  setText('#variant-era', variant.era || 'Por definir');
+  setText('#variant-history', variant.historia || 'Sin historia registrada.');
+  setStatusBadge($('#variant-status'), variant.estado);
+
+  const dialog = $('#char-modal .modal__dialog');
+  if (dialog) dialog.setAttribute('aria-labelledby', 'variant-label');
+  const scroller = $('#char-modal .modal__scroll');
+  if (scroller) scroller.scrollTop = 0;
+  $('#variant-back')?.focus({ preventScroll: true });
 }
 
 function openCharacterModal(id) {
@@ -2668,6 +1686,8 @@ function openCharacterModal(id) {
   const character = state.characters[index];
   const sigil = SIGILS[character.sigil] || SIGILS.sol;
   const archetype = ARCHETYPES[character.archetype]?.label || character.archetype;
+
+  showMainCharacterView();
 
   const sigilHost = $('#char-sigil');
   if (sigilHost) sigilHost.innerHTML = sigil.svg;
@@ -2680,19 +1700,9 @@ function openCharacterModal(id) {
   setText('#char-folio', `EXPEDIENTE ${pad(index + 1)}`);
   setText('#char-name', character.name);
   setText('#char-epithet', character.epithet || 'Sin epíteto');
+  setStatusBadge($('#char-status'), character.estado);
   setText('#char-archetype', archetype);
   setText('#char-era', character.era);
-  setText('#char-date', formatChronicleDate(character.created_at));
-
-  const statusNode = $('#char-status');
-  if (statusNode) {
-    const approved = character.status === 'aprobado';
-    statusNode.hidden = approved;
-    statusNode.className = `char-sheet__status char-sheet__status--${character.status}`;
-    statusNode.textContent = approved ? '' : statusLabel(character.status);
-  }
-
-  setText('#char-owner', character.owner_name || '—');
 
   const hourRow = $('#char-hour-row');
   const hourText = character.hour ? hourLabel(character.hour) : '';
@@ -2703,12 +1713,13 @@ function openCharacterModal(id) {
   if (lineRow) lineRow.hidden = !character.line_name;
   setText('#char-line', character.line_name || '');
 
-  const versionRow = $('#char-version-row');
-  if (versionRow) versionRow.hidden = !character.version;
-  setText(
-    '#char-updated',
-    character.version ? `Versión ${character.version} · ${formatDateTime(character.updated_at)}` : ''
-  );
+  const traitRow = $('#char-trait-row');
+  if (traitRow) traitRow.hidden = !character.rasgo;
+  setText('#char-trait', character.rasgo || '');
+
+  const powerRow = $('#char-power-row');
+  if (powerRow) powerRow.hidden = !character.poder;
+  setText('#char-power', character.poder || '');
 
   const storyWrap = $('#char-story-wrap');
   const story = $('#char-story');
@@ -2717,12 +1728,15 @@ function openCharacterModal(id) {
     story.textContent = character.history || '';
   }
 
+  renderVariants(character);
+
   const quoteWrap = $('#char-quote-wrap');
   const quote = $('#char-quote');
   if (quoteWrap && quote) {
-    quoteWrap.hidden = !character.legacy;
+    quoteWrap.hidden = false;
     const legacy = (character.legacy || '').trim();
-    quote.textContent = legacy ? `«${legacy.replace(/^[«»"“”]+|[«»"“”]+$/g, '')}»` : '';
+    quoteWrap.classList.toggle('is-pending', !legacy);
+    quote.textContent = legacy ? `«${legacy.replace(/^[«»"“”]+|[«»"“”]+$/g, '')}»` : 'Pendiente de revelar';
   }
 
   const relationsWrap = $('#char-relations-wrap');
@@ -2740,78 +1754,8 @@ function openCharacterModal(id) {
 
   renderCharacterPortrait(character);
 
-  const canManage = Boolean(state.user) && (state.user.role === 'admin' || state.user.id === character.owner_id);
-  const editButton = $('#char-edit');
-  const deleteButton = $('#char-delete');
-  if (editButton) editButton.hidden = !canManage;
-  if (deleteButton) deleteButton.hidden = !canManage;
-
   state.viewingId = id;
-  resetDeleteButton();
   openModal(modal, '.modal__close');
-}
-
-function initCharacterModal() {
-  const editButton = $('#char-edit');
-  editButton?.addEventListener('click', () => {
-    const id = state.viewingId;
-    if (!id) return;
-    openFormModal({ editId: id });
-  });
-
-  const deleteButton = $('#char-delete');
-  if (!deleteButton) return;
-
-  deleteButton.addEventListener('click', async () => {
-    const id = state.viewingId;
-    if (!id || deleteButton.dataset.busy === 'true') return;
-    const character = state.characters.find((item) => item.id === id);
-    if (!character) return;
-
-    const label = $('.btn__label', deleteButton);
-    if (deleteButton.dataset.confirm !== 'true') {
-      deleteButton.dataset.confirm = 'true';
-      deleteButton.classList.add('is-confirming');
-      if (label) label.textContent = '¿Confirmar retiro?';
-      window.clearTimeout(deleteTimer);
-      deleteTimer = window.setTimeout(resetDeleteButton, 3600);
-      return;
-    }
-
-    window.clearTimeout(deleteTimer);
-    deleteButton.dataset.busy = 'true';
-    deleteButton.disabled = true;
-    if (label) label.textContent = 'Retirando…';
-
-    try {
-      await api.deleteCharacter(id, character.version);
-      if (character.image_id && state.user && character.owner_id === state.user.id) {
-        deleteImage(character.image_id).catch(() => {});
-      }
-      state.viewingId = null;
-      closeModal(false, true);
-      await refreshCharacters().catch(() => {});
-      refreshImageUsage().catch(() => {});
-      showToast(`«${character.name}» ha sido retirado del códice.`);
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        showToast('Tu sesión ha caducado. Inicia sesión de nuevo para retirar el expediente.');
-        redirectToLogin();
-        return;
-      }
-      if (error instanceof ApiError && error.status === 409) {
-        showToast('El expediente cambió mientras lo mirabas. Se ha recargado su versión más reciente.');
-        await refreshCharacters().catch(() => {});
-        if (state.characters.some((item) => item.id === id)) openCharacterModal(id);
-        return;
-      }
-      showToast(error?.message || 'No se pudo retirar el expediente. Inténtalo de nuevo.');
-    } finally {
-      deleteButton.dataset.busy = 'false';
-      deleteButton.disabled = false;
-      resetDeleteButton();
-    }
-  });
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -2820,18 +1764,9 @@ function initCharacterModal() {
 
 function handleModalDismiss(modal) {
   if (!modal) return false;
-  if (modal.id === 'form-modal') {
-    if (state.submitting) return false;
-    cancelFormState();
-    return true;
-  }
-  if (modal.id === 'conflict-modal') {
-    if (state.resolvingConflict) return false;
-    abandonConflict();
-    return true;
-  }
   if (modal.id === 'char-modal') {
     state.viewingId = null;
+    state.viewingVariant = null;
   }
   return true;
 }
@@ -2839,6 +1774,7 @@ function handleModalDismiss(modal) {
 function initArchiveEvents() {
   const search = $('#archive-search');
   const filters = $('#filters');
+  const statusFilters = $('#status-filters');
   const grid = $('#character-grid');
   const reset = $('#clear-filters');
 
@@ -2854,8 +1790,16 @@ function initArchiveEvents() {
     renderArchive();
   });
 
+  statusFilters?.addEventListener('click', (event) => {
+    const button = event.target.closest?.('.filter');
+    if (!button) return;
+    state.statusFilter = button.dataset.statusFilter || 'all';
+    renderArchive();
+  });
+
   reset?.addEventListener('click', () => {
     state.filter = 'all';
+    state.statusFilter = 'all';
     state.query = '';
     if (search) {
       search.value = '';
@@ -2879,18 +1823,142 @@ function initArchiveEvents() {
   });
 }
 
+function exportableCharacter(character) {
+  return {
+    id: character.id,
+    slug: character.slug || character.id,
+    name: character.name,
+    epithet: character.epithet || '',
+    archetype: character.archetype,
+    era: character.era,
+    sigil: character.sigil,
+    hour: character.hour ?? null,
+    estado: normalizeStatus(character.estado),
+    history: character.history || '',
+    legacy: character.legacy || '',
+    rasgo: character.rasgo || '',
+    poder: character.poder || '',
+    variantes: Array.isArray(character.variantes) ? character.variantes : [],
+    portrait: character.portrait || null,
+    line_id: character.line_id || null,
+    relations: Array.isArray(character.relations)
+      ? character.relations.map((relation) => ({
+          character_id: relation.character_id,
+          label: relation.label || '',
+        }))
+      : [],
+  };
+}
+
+function exportCodexJson() {
+  const payload = {
+    format: 'horarium.characters.export',
+    version: 1,
+    exported_at: new Date().toISOString(),
+    characters: state.characters.map(exportableCharacter),
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `horarium-codice-${new Date().toISOString().slice(0, 10)}.json`;
+  link.rel = 'noopener';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+  showToast('Códice exportado como JSON.');
+}
+
+function parseImportedCharacters(textValue) {
+  let raw;
+  try {
+    raw = JSON.parse(textValue);
+  } catch {
+    throw new Error('El archivo no contiene un JSON válido.');
+  }
+  if (Array.isArray(raw)) return raw;
+  if (raw && typeof raw === 'object') {
+    if (Array.isArray(raw.characters)) return raw.characters;
+    if (Array.isArray(raw.items)) return raw.items;
+  }
+  throw new Error('El JSON no contiene una lista de personajes.');
+}
+
+async function importCodexFile(file, input) {
+  if (!file) return;
+  try {
+    const textValue = await file.text();
+    const raw = parseImportedCharacters(textValue);
+    const prepared = prepareLocalRecords(raw);
+    const normalized = normalizeCharacterList(prepared, state.lines);
+    if (normalized.length === 0) {
+      throw new Error('El archivo no contiene personajes válidos.');
+    }
+
+    const localMap = new Map(state.localCharacters.map((character) => [character.id, character]));
+    let importedCount = 0;
+    let skippedBase = 0;
+    for (const character of normalized) {
+      if (state.baseIds.has(character.id)) {
+        skippedBase += 1;
+        continue;
+      }
+      localMap.set(character.id, character);
+      importedCount += 1;
+    }
+
+    state.localCharacters = Array.from(localMap.values());
+    writeStoredCharacters(state.localCharacters);
+    refreshCharacters();
+    renderArchive();
+
+    if (importedCount === 0 && skippedBase > 0) {
+      showToast('Los personajes base ya forman parte del códice.');
+    } else if (importedCount === 0) {
+      showToast('No se encontraron personajes nuevos para importar.');
+    } else {
+      showToast(
+        importedCount === 1
+          ? '1 alma importada al códice.'
+          : `${importedCount} almas importadas al códice.`
+      );
+    }
+  } catch (error) {
+    showToast(error?.message || 'No se pudo importar el JSON.');
+  } finally {
+    if (input) input.value = '';
+  }
+}
+
+function initBackupTools() {
+  const exportButton = $('#export-codex');
+  const importInput = $('#import-codex');
+  exportButton?.addEventListener('click', exportCodexJson);
+  importInput?.addEventListener('change', () => {
+    const file = importInput.files && importInput.files[0];
+    importCodexFile(file, importInput);
+  });
+}
+
 function initModalEvents() {
   document.addEventListener('click', (event) => {
-    const opener = event.target.closest?.('[data-open-form]');
-    if (opener) {
-      event.preventDefault();
-      if (!state.user || opener.dataset.guest === 'true') {
-        redirectToLogin();
+    if (modalState.active?.id === 'char-modal') {
+      const backButton = event.target.closest?.('#variant-back');
+      if (backButton) {
+        event.preventDefault();
+        showMainCharacterView();
         return;
       }
-      openFormModal();
-      return;
+      const variantCard = event.target.closest?.('[data-variant-index]');
+      if (variantCard) {
+        event.preventDefault();
+        const character = state.characters.find((item) => item.id === state.viewingId);
+        if (character) openVariantView(character, variantCard.dataset.variantIndex);
+        return;
+      }
     }
+
     const closer = event.target.closest?.('[data-close-modal]');
     if (closer) {
       event.preventDefault();
@@ -3290,35 +2358,28 @@ async function boot() {
   buildTomeNumerals();
   buildWheelMarks();
   buildFilters();
+  buildStatusFilters();
 
-  // Reloj y módulos funcionales que no dependen de datos remotos
+  // Reloj y módulos funcionales que no dependen de datos del códice
   startClock();
   initSound();
   initMenu();
   initArchiveEvents();
   initModalEvents();
-  initForm();
-  initCharacterModal();
-  initConflictModal();
+  initBackupTools();
   initCardTilt();
   initSeals();
-  initSessionUI();
-  initBackupTools();
 
-  // Datos del servidor: sesión, horas, líneas de Raíces y expedientes visibles.
+  // Datos estáticos del códice: horas, líneas de Raíces y expedientes.
   try {
-    await loadServerState();
+    await loadStaticState();
   } catch (error) {
-    console.warn('HORARIUM · no se pudieron cargar los datos del servidor:', error);
+    console.warn('HORARIUM · no se pudieron cargar los datos del códice:', error);
   }
 
-  buildFormOptions();
   buildWheel();
-  refreshFormChoices();
   renderArchive();
   initHours();
-  applySessionUI();
-  refreshImageUsage().catch(() => {});
   refreshScrollTriggersSoon();
 
   // Espera breve a que las fuentes locales estén listas antes de dividir titulares.

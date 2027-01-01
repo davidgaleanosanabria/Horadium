@@ -1,0 +1,15 @@
+{
+  "format": "horarium.static.meta",
+  "schema_version": 1,
+  "generated_at": "2027-01-01T03:53:29.693Z",
+  "counts": {
+    "characters": 2,
+    "lines": 0,
+    "hours": 12
+  },
+  "files": {
+    "characters": "characters.json",
+    "lines": "lines.json",
+    "hours": "hours.json"
+  }
+}

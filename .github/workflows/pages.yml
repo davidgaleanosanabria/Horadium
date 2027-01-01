@@ -1,0 +1,127 @@
+name: Publicar Horadium en GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validar sitio estático
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Validar datos públicos
+        run: npm run validate:data
+
+      - name: Pruebas de contenido
+        run: npm run test:content
+
+      - name: Construir sitio
+        run: npm run build
+
+      - name: Probar artefacto estático
+        run: npm run test:site
+
+      - name: Escanear artefacto en busca de restos privados
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! test -f dist/index.html; then
+            echo "Falta dist/index.html"
+            exit 1
+          fi
+          forbidden_files="$(find dist -type f \( \
+            -name 'login.html' -o \
+            -name 'admin.html' -o \
+            -name 'server.mjs' -o \
+            -name '*.sqlite*' -o \
+            -name '.env*' -o \
+            -name '*.map' \
+          \) -print)"
+          if [ -n "$forbidden_files" ]; then
+            echo "Archivos prohibidos en dist:"
+            echo "$forbidden_files"
+            exit 1
+          fi
+          if grep -rIqE --include='*.js' --include='*.css' --include='*.html' --include='*.json' --include='*.svg' \
+            '(/api/|server\.mjs|bcrypt|sqlite|horarium-images|owner_name|password_hash)' dist/assets; then
+            echo "Contenido prohibido encontrado en dist/assets:"
+            grep -rIEn --include='*.js' --include='*.css' --include='*.html' --include='*.json' --include='*.svg' \
+              '(/api/|server\.mjs|bcrypt|sqlite|horarium-images|owner_name|password_hash)' dist/assets || true
+            exit 1
+          fi
+
+      - name: Resumen del artefacto
+        run: |
+          find dist -maxdepth 3 -type f | sort
+          du -sh dist
+
+  deploy:
+    name: Desplegar en GitHub Pages
+    needs: validate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Construir sitio
+        run: npm run build
+
+      - name: Verificar archivos de Pages
+        run: |
+          set -euo pipefail
+          touch dist/.nojekyll
+          test -f dist/index.html
+          test -f dist/404.html
+          test -f dist/.nojekyll
+          test -f dist/favicon.svg
+          test -d dist/data
+
+      - name: Configurar Pages
+        uses: actions/configure-pages@v5
+
+      - name: Subir artefacto de Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - name: Desplegar en Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

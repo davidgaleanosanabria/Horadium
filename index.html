@@ -5,8 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#050403" />
     <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none';"
+    />
+    <meta
       name="description"
-      content="HORARIUM · El Libro del Tiempo. Una wiki de personajes vacía, un códice dorado y negro donde cada alma encontrará su hora."
+      content="HORARIUM · El Libro del Tiempo. Un códice dorado y negro donde cada alma encuentra su hora y su historia."
     />
     <meta property="og:title" content="HORARIUM · El Libro del Tiempo" />
     <meta
@@ -15,25 +19,7 @@
     />
     <title>HORARIUM · El Libro del Tiempo</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <script>
-      // Activa los estados de animación solo si JavaScript está disponible.
-      (function () {
-        var root = document.documentElement;
-        root.classList.add('js');
-        try {
-          if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            root.classList.add('reduce-motion');
-          }
-        } catch (e) {}
-        // Red de seguridad: si el módulo principal tardara demasiado, el códice se abre igualmente.
-        window.__horariumFailsafe = window.setTimeout(function () {
-          var loader = document.getElementById('loader');
-          if (loader) loader.style.display = 'none';
-          root.classList.add('is-ready');
-          document.body.classList.add('is-ready');
-        }, 6500);
-      })();
-    </script>
+    <script src="/boot-guard.js"></script>
   </head>
   <body>
     <a class="skip-link" href="#archivo">Saltar al archivo de personajes</a>
@@ -136,20 +122,6 @@
             <span class="header-clock__pulse" aria-hidden="true"></span>
             <time id="header-clock">00:00:00</time>
           </div>
-          <a class="session-pill" id="session-login" href="/login" data-cursor="Entrar">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l4-4-4-4M14 12H4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
-            <span>Iniciar sesión</span>
-          </a>
-          <div class="session-pill session-pill--user" id="session-user" hidden>
-            <a class="session-pill__admin" id="session-admin" href="/admin" data-cursor="Panel" hidden>Panel</a>
-            <span class="session-pill__name" title="Sesión iniciada">
-              <span class="session-pill__pulse" aria-hidden="true"></span>
-              <span id="session-username"></span>
-            </span>
-            <button class="session-pill__logout" type="button" data-logout aria-label="Cerrar sesión" title="Cerrar sesión">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 16l4-4-4-4M19 12H9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
-            </button>
-          </div>
           <button
             class="sound-toggle"
             id="sound-toggle"
@@ -186,7 +158,6 @@
         <a href="#horas" data-menu-link><span>IV</span>Las Horas</a>
         <a href="#juramento" data-menu-link><span>V</span>El Juramento</a>
       </nav>
-      <div class="mobile-menu__account" id="mobile-account" aria-live="polite"></div>
       <div class="mobile-menu__foot">
         <span id="mobile-menu-date">MMXXVI</span>
         <span>HORARIUM · CODEX TEMPORIS</span>
@@ -264,12 +235,12 @@
                     <path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
                   </svg>
                 </a>
-                <button class="btn btn--ghost btn--lg" type="button" data-open-form data-label="Inscribir primera alma" data-cursor="Inscribir">
+                <a class="btn btn--ghost btn--lg" href="#codice" data-cursor="Explorar">
                   <svg class="btn__icon btn__icon--left" viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
                   </svg>
-                  <span class="btn__label">Inscribir primera alma</span>
-                </button>
+                  <span class="btn__label">Explorar el códice</span>
+                </a>
               </div>
 
               <dl class="hero__meta">
@@ -427,13 +398,7 @@
             </label>
 
             <div class="filters" id="filters" role="group" aria-label="Filtrar por arquetipo"></div>
-
-            <button class="btn btn--gold btn--sm archive__add" type="button" data-open-form data-label="Inscribir alma" data-cursor="Inscribir">
-              <svg class="btn__icon btn__icon--left" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-              </svg>
-              <span class="btn__label">Inscribir alma</span>
-            </button>
+            <div class="filters filters--status" id="status-filters" role="group" aria-label="Filtrar por estado"></div>
           </div>
 
           <div class="archive__meta reveal">
@@ -442,12 +407,11 @@
               <span id="archive-count-text">0 almas en el códice</span>
             </p>
             <div class="archive__tools" aria-label="Copia de seguridad del códice">
-              <span class="archive__usage" id="image-usage" title="Espacio ocupado por los retratos guardados en este navegador">Retratos locales: 0 B</span>
               <button class="archive__tool" id="export-codex" type="button" data-cursor="Exportar">Exportar JSON</button>
               <label class="archive__tool" for="import-codex" data-cursor="Importar">Importar JSON</label>
               <input class="visually-hidden" id="import-codex" type="file" accept="application/json,.json" />
             </div>
-            <p class="archive__hint">Pulsa <kbd>/</kbd> para buscar · cada expediente queda inscrito en el códice</p>
+            <p class="archive__hint">Pulsa <kbd>/</kbd> para buscar en el códice</p>
           </div>
 
           <!-- Estado vacío: un libro abierto con un reloj de arena -->
@@ -462,16 +426,16 @@
                 </p>
                 <div class="ornament" aria-hidden="true"><span></span><i>✦</i><span></span></div>
                 <p class="book-spread__text">
-                  Cada leyenda comienza con alguien que se atreve a escribir la primera línea. Inscribe a tu primer
-                  personaje y observa cómo el códice despierta.
+                  Cada leyenda comienza con alguien que se atreve a escribir la primera línea. Cuando una historia se
+                  añada al archivo, este folio despertará.
                 </p>
                 <div class="book-spread__actions">
-                  <button class="btn btn--gold" type="button" data-open-form data-label="Inscribir la primera alma" data-cursor="Inscribir">
-                    <span class="btn__label">Inscribir la primera alma</span>
+                  <a class="btn btn--gold" href="#horas" data-cursor="Horas">
+                    <span class="btn__label">Descubrir las horas</span>
                     <svg class="btn__icon" viewBox="0 0 24 24" aria-hidden="true">
                       <path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
                     </svg>
-                  </button>
+                  </a>
                   <a class="btn btn--text" href="#codice" data-cursor="Leer">
                     <span class="btn__label">¿Qué guarda un expediente?</span>
                     <svg class="btn__icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -737,7 +701,7 @@
           </div>
 
           <p class="codex__note reveal">
-            <span aria-hidden="true">✦</span> Cuatro sellos, un solo expediente. Al inscribir un alma, el códice los sella en su propia página.
+            <span aria-hidden="true">✦</span> Cuatro sellos, un solo expediente. Cada alma ocupa su propia página en el códice.
           </p>
         </div>
       </section>
@@ -820,12 +784,12 @@
             cuando alguien se atreve a dejar su huella. ¿Quién será la primera alma en desafiar el olvido?
           </p>
           <div class="closing__actions">
-            <button class="btn btn--gold btn--lg" type="button" data-open-form data-label="Inscribir la primera alma" data-cursor="Inscribir">
+            <a class="btn btn--gold btn--lg" href="#archivo" data-cursor="Archivo">
               <svg class="btn__icon btn__icon--left" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
               </svg>
-              <span class="btn__label">Inscribir la primera alma</span>
-            </button>
+              <span class="btn__label">Abrir el archivo</span>
+            </a>
             <a class="btn btn--ghost btn--lg" href="#portada" data-cursor="Portada">
               <span class="btn__label">Volver a la portada</span>
               <svg class="btn__icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -866,132 +830,6 @@
       </section>
     </main>
 
-    <!-- ══════════════ MODAL: INSCRIBIR ALMA ══════════════ -->
-    <div class="modal" id="form-modal" hidden>
-      <div class="modal__backdrop" data-close-modal></div>
-      <div class="modal__scroll">
-        <div class="modal__dialog modal__dialog--form" role="dialog" aria-modal="true" aria-labelledby="form-title">
-          <button class="modal__close" type="button" data-close-modal aria-label="Cerrar formulario">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
-          </button>
-          <header class="modal__head">
-            <span class="modal__kicker" id="form-kicker">Nuevo expediente · Folio <span id="form-folio">001</span></span>
-            <h2 class="modal__title" id="form-title">Inscribir <em>un alma</em></h2>
-            <p class="modal__desc" id="form-desc">Rellena los sellos esenciales. Tu expediente quedará «pendiente de revisión» hasta que un custodio lo apruebe; podrás consultarlo y editarlo mientras tanto.</p>
-          </header>
-
-          <form class="form" id="character-form" novalidate>
-            <div class="form__grid">
-              <label class="field">
-                <span class="field__label">Nombre <i>*</i></span>
-                <input id="f-name" name="name" type="text" maxlength="42" required placeholder="Ej. Lyra Vael" autocomplete="off" />
-                <span class="field__error" id="f-name-error" role="alert"></span>
-              </label>
-              <label class="field">
-                <span class="field__label">Epíteto <small>Opcional</small></span>
-                <input id="f-epithet" name="epithet" type="text" maxlength="64" placeholder="Ej. La que Teje Amaneceres" autocomplete="off" />
-              </label>
-              <label class="field">
-                <span class="field__label">Arquetipo</span>
-                <span class="select-wrap">
-                  <select id="f-archetype" name="archetype"></select>
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
-                </span>
-              </label>
-              <label class="field">
-                <span class="field__label">Era</span>
-                <span class="select-wrap">
-                  <select id="f-era" name="era"></select>
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
-                </span>
-              </label>
-              <label class="field">
-                <span class="field__label">Hora de la rueda <small>Opcional</small></span>
-                <span class="select-wrap">
-                  <select id="f-hour" name="hour"></select>
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
-                </span>
-              </label>
-              <label class="field">
-                <span class="field__label">Línea de Raíces <small>Opcional</small></span>
-                <span class="select-wrap">
-                  <select id="f-line" name="line_id"></select>
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
-                </span>
-              </label>
-            </div>
-
-            <fieldset class="field field--sigil">
-              <legend class="field__label">Sello del expediente</legend>
-              <div class="sigil-picker" id="sigil-picker" role="radiogroup" aria-label="Elige un sello"></div>
-            </fieldset>
-
-            <div class="field field--image">
-              <span class="field__label">Retrato <small>Opcional · solo se guarda en este dispositivo</small></span>
-              <div class="image-picker">
-                <div class="image-picker__frame" id="f-image-frame" data-state="empty">
-                  <img id="f-image-preview" alt="Vista previa del retrato" hidden />
-                  <span class="image-picker__placeholder" id="f-image-placeholder">
-                    <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="13" width="46" height="38" rx="3"/><circle cx="23" cy="27" r="4.5"/><path d="M9 44l13-12 9 8 8-7 16 14"/></svg>
-                    <span>Sin retrato</span>
-                  </span>
-                </div>
-                <div class="image-picker__controls">
-                  <div class="image-picker__buttons">
-                    <label class="btn btn--ghost btn--sm" for="f-image" data-cursor="Elegir">
-                      <span class="btn__label" id="f-image-label">Elegir imagen</span>
-                    </label>
-                    <input class="visually-hidden" id="f-image" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" />
-                    <button class="btn btn--text btn--sm" id="f-image-remove" type="button" hidden><span class="btn__label">Quitar retrato</span></button>
-                  </div>
-                  <p class="image-picker__hint">Se comprime en tu navegador a un máximo de 512 px de ancho (WebP o JPEG) y nunca se sube al servidor. En otros dispositivos se mostrará el sello con el aviso «imagen local no disponible».</p>
-                  <span class="field__error" id="f-image-error" role="alert"></span>
-                </div>
-              </div>
-            </div>
-
-            <label class="field">
-              <span class="field__label">Historia <small>Opcional</small></span>
-              <textarea id="f-story" name="history" rows="3" maxlength="700" placeholder="¿De dónde viene? ¿Qué desea? ¿A qué renunció?"></textarea>
-            </label>
-
-            <label class="field">
-              <span class="field__label">Legado o cita <small>Opcional</small></span>
-              <textarea id="f-legacy" name="legacy" rows="2" maxlength="260" placeholder="Una frase que el tiempo no pudo borrar…"></textarea>
-            </label>
-
-            <fieldset class="field field--relations">
-              <legend class="field__label">Vínculos con otras almas <small>Opcional</small></legend>
-              <div class="relations__row">
-                <span class="select-wrap relations__select">
-                  <select id="f-relation-target" aria-label="Personaje relacionado"></select>
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
-                </span>
-                <input id="f-relation-label" type="text" maxlength="60" placeholder="Vínculo (ej. rival, mentor, hermana)" autocomplete="off" aria-label="Etiqueta del vínculo" />
-                <button class="btn btn--ghost btn--sm" id="f-relation-add" type="button"><span class="btn__label">Añadir</span></button>
-              </div>
-              <ul class="relations__list" id="f-relations-list"></ul>
-            </fieldset>
-
-            <p class="form__error" id="form-error" role="alert" hidden></p>
-
-            <div class="form__foot">
-              <p class="form__note" id="form-note"><span aria-hidden="true">※</span> El expediente se guarda en el servidor del códice. El retrato queda solo en tu navegador.</p>
-              <div class="form__actions">
-                <button class="btn btn--text" type="button" data-close-modal><span class="btn__label">Cancelar</span></button>
-                <button class="btn btn--gold" type="submit" data-cursor="Sellar" id="form-submit">
-                  <span class="btn__label" id="form-submit-label">Sellar en el códice</span>
-                  <svg class="btn__icon" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-          </form>
-        </div>
-      </div>
-    </div>
-
     <!-- ══════════════ MODAL: EXPEDIENTE ══════════════ -->
     <div class="modal" id="char-modal" hidden>
       <div class="modal__backdrop" data-close-modal></div>
@@ -1006,83 +844,77 @@
               <div class="char-sheet__sigil" id="char-sigil" aria-hidden="true"></div>
               <span class="char-sheet__ornament char-sheet__ornament--r" aria-hidden="true"></span>
             </div>
-            <div class="sheet-portrait" id="char-image-frame" hidden>
-              <div class="sheet-portrait__media" id="char-image-media"></div>
-              <span class="sheet-portrait__caption" id="char-image-caption"></span>
-            </div>
-            <span class="char-sheet__folio" id="char-folio">EXPEDIENTE 001</span>
-            <h2 class="char-sheet__name" id="char-name"></h2>
-            <p class="char-sheet__epithet" id="char-epithet"></p>
-            <div class="char-sheet__tags">
-              <span id="char-archetype"></span>
-              <span id="char-era"></span>
-              <span id="char-date"></span>
-              <span class="char-sheet__status" id="char-status" hidden></span>
-            </div>
-            <p class="char-sheet__by">Inscrito por <b id="char-owner"></b></p>
-            <div class="ornament" aria-hidden="true"><span></span><i>✦</i><span></span></div>
-            <dl class="char-sheet__details" id="char-details">
-              <div id="char-hour-row" hidden>
-                <dt>Hora de la rueda</dt>
-                <dd id="char-hour"></dd>
+            <div class="char-sheet__view" id="char-main-view">
+              <div class="sheet-portrait" id="char-image-frame" hidden>
+                <div class="sheet-portrait__media" id="char-image-media"></div>
+                <span class="sheet-portrait__caption" id="char-image-caption"></span>
               </div>
-              <div id="char-line-row" hidden>
-                <dt>Línea de Raíces</dt>
-                <dd id="char-line"></dd>
+              <span class="char-sheet__folio" id="char-folio">EXPEDIENTE 001</span>
+              <h2 class="char-sheet__name" id="char-name"></h2>
+              <div class="char-sheet__identity">
+                <p class="char-sheet__epithet" id="char-epithet"></p>
+                <span class="status-badge status-badge--vivo" id="char-status" data-estado="vivo">Vivo</span>
               </div>
-              <div id="char-version-row" hidden>
-                <dt>Última versión</dt>
-                <dd id="char-updated"></dd>
+              <div class="char-sheet__tags">
+                <span id="char-archetype"></span>
+                <span id="char-era"></span>
+                <span id="char-date"></span>
               </div>
-            </dl>
-            <div class="char-sheet__section" id="char-story-wrap">
-              <h3>Historia</h3>
-              <p id="char-story"></p>
+              <div class="ornament" aria-hidden="true"><span></span><i>✦</i><span></span></div>
+              <dl class="char-sheet__details" id="char-details">
+                <div id="char-hour-row" hidden>
+                  <dt>Hora de la rueda</dt>
+                  <dd id="char-hour"></dd>
+                </div>
+                <div id="char-line-row" hidden>
+                  <dt>Línea de Raíces</dt>
+                  <dd id="char-line"></dd>
+                </div>
+                <div id="char-trait-row" hidden>
+                  <dt>Rasgo</dt>
+                  <dd id="char-trait"></dd>
+                </div>
+                <div id="char-power-row" hidden>
+                  <dt>Poder</dt>
+                  <dd id="char-power"></dd>
+                </div>
+              </dl>
+              <div class="char-sheet__section" id="char-story-wrap">
+                <h3>Historia</h3>
+                <p id="char-story"></p>
+              </div>
+              <div class="char-sheet__section char-sheet__variants" id="char-variants-wrap" hidden>
+                <h3>Variantes</h3>
+                <div class="variants-list" id="char-variants-list"></div>
+              </div>
+              <blockquote class="char-sheet__quote" id="char-quote-wrap">
+                <p id="char-quote"></p>
+              </blockquote>
+              <div class="char-sheet__section char-sheet__relations" id="char-relations-wrap" hidden>
+                <h3>Vínculos</h3>
+                <ul class="relations__list" id="char-relations-list"></ul>
+              </div>
             </div>
-            <blockquote class="char-sheet__quote" id="char-quote-wrap">
-              <p id="char-quote"></p>
-            </blockquote>
-            <div class="char-sheet__section char-sheet__relations" id="char-relations-wrap" hidden>
-              <h3>Vínculos</h3>
-              <ul class="relations__list" id="char-relations-list"></ul>
+            <div class="char-sheet__view variant-view" id="char-variant-view" hidden>
+              <button class="variant-view__back" id="variant-back" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                <span>Volver al expediente</span>
+              </button>
+              <span class="char-sheet__folio" id="variant-parent">Variante</span>
+              <h2 class="char-sheet__name variant-view__title" id="variant-label"></h2>
+              <div class="variant-view__meta">
+                <span class="variant-view__era" id="variant-era"></span>
+                <span class="status-badge status-badge--desconocido" id="variant-status" data-estado="desconocido">Desconocido</span>
+              </div>
+              <div class="ornament" aria-hidden="true"><span></span><i>✦</i><span></span></div>
+              <div class="char-sheet__section">
+                <h3>Historia de la variante</h3>
+                <p id="variant-history"></p>
+              </div>
             </div>
             <div class="char-sheet__actions">
-              <button class="btn btn--ghost" id="char-edit" type="button" hidden><span class="btn__label">Editar expediente</span></button>
-              <button class="btn btn--danger" id="char-delete" type="button" hidden><span class="btn__label">Retirar del códice</span></button>
               <button class="btn btn--gold" type="button" data-close-modal><span class="btn__label">Cerrar expediente</span></button>
             </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- ══════════════ MODAL: CONFLICTO DE VERSIONES ══════════════ -->
-    <div class="modal" id="conflict-modal" hidden>
-      <div class="modal__backdrop" data-close-modal></div>
-      <div class="modal__scroll">
-        <div class="modal__dialog modal__dialog--conflict" role="dialog" aria-modal="true" aria-labelledby="conflict-title">
-          <button class="modal__close" type="button" data-close-modal aria-label="Cerrar aviso de conflicto">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
-          </button>
-          <header class="modal__head">
-            <span class="modal__kicker">Sincronización · Conflicto de versiones</span>
-            <h2 class="modal__title" id="conflict-title">Dos versiones, <em>un solo folio</em></h2>
-            <p class="modal__desc">Otra sesión ha guardado cambios sobre este registro mientras lo editabas. Compara ambas versiones y elige cuál debe permanecer en el códice.</p>
-          </header>
-          <div class="conflict">
-            <article class="conflict__col" id="conflict-mine">
-              <h3>Tu versión</h3>
-              <dl class="conflict__facts" id="conflict-mine-facts"></dl>
-            </article>
-            <article class="conflict__col conflict__col--server" id="conflict-server">
-              <h3>Versión del servidor</h3>
-              <dl class="conflict__facts" id="conflict-server-facts"></dl>
-            </article>
-          </div>
-          <p class="form__error" id="conflict-error" role="alert" hidden></p>
-          <div class="conflict__actions">
-            <button class="btn btn--ghost" id="conflict-use-server" type="button"><span class="btn__label">Quedarme con la del servidor</span></button>
-            <button class="btn btn--gold" id="conflict-use-mine" type="button"><span class="btn__label">Sobrescribir con la mía</span></button>
           </div>
         </div>
       </div>

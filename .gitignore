@@ -2,16 +2,18 @@
 node_modules/
 dist/
 
-# Datos y secretos locales
-data/
+# Datos y secretos locales (solo la carpeta raíz; public/data sí se versiona)
+/data/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
 .env
 .env.*
-!.env.example
 
 # Registros y artefactos de pruebas
 *.log
 api-test.log
 shots/
+
+# Copias privadas del códice
+horarium-codice-*.json

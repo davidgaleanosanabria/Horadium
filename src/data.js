@@ -37,6 +37,7 @@ export const ERAS = [
   'Era de Ceniza',
   'Era Actual',
   'Fuera del Tiempo',
+  'Por definir',
 ];
 
 export const SIGILS = {
@@ -183,39 +184,75 @@ export const HOURS = [
 ];
 
 // ─────────────────────────────────────────────────────────────
-//  Almacenamiento local
+//  Estados del personaje
+// ─────────────────────────────────────────────────────────────
+
+export const CHARACTER_STATUS = {
+  vivo: { label: 'Vivo', plural: 'Vivos' },
+  muerto: { label: 'Fallecido', plural: 'Fallecidos' },
+  desconocido: { label: 'Desconocido', plural: 'Desconocidos' },
+};
+
+// ─────────────────────────────────────────────────────────────
+//  Personajes base del códice (semilla estática)
+// ─────────────────────────────────────────────────────────────
+
+export const CHARACTERS_SEED = [
+  {
+    id: 'afanasy',
+    slug: 'afanasy',
+    name: 'Afanasy',
+    epithet: 'La guardiana del equilibrio',
+    archetype: 'soberano',
+    era: 'Fuera del Tiempo',
+    sigil: 'ojo',
+    hour: 6,
+    estado: 'vivo',
+    history:
+      'Nació fuera de las líneas temporales, en un universo que existe fuera del tiempo. Sus padres son anónimos. Es la asistente leal de David en la custodia del tiempo: cálida y alegre con él, fría y distante en el departamento temporal. Sabe más de lo que aparenta. Maneja la materia y las líneas temporales, viaja entre eras con libertad y tiene ataques con la magia del reloj, como congelar un instante. Su libro contiene la historia e información de todo el universo y de las líneas. Lo que más le importa es su relación con David.',
+    legacy: '',
+    rasgo: 'Reloj de bolsillo en el cuello',
+    variantes: [
+      {
+        etiqueta: 'Afanasy del futuro',
+        era: 'Por definir',
+        estado: 'desconocido',
+        historia:
+          'Versión de Afanasy en un futuro aún no definido. Se desconoce si sigue junto a David y qué ha pasado con su libro.',
+      },
+    ],
+    portrait: null,
+    line_id: null,
+    relations: [],
+  },
+  {
+    id: 'david',
+    slug: 'david',
+    name: 'David',
+    epithet: 'El guardián del tiempo',
+    archetype: 'sombra',
+    era: 'Fuera del Tiempo',
+    sigil: 'corona',
+    hour: 12,
+    estado: 'vivo',
+    history:
+      'Surgió del universo fuera del tiempo, como Afanasy. Es inmortal y tiene el trabajo único de controlar el tiempo por completo. Su motivación más profunda es llegar a un futuro feliz y dejar sus cargos para estar con Afanasy, aunque tarde millones o miles de millones de años. Su final no está definido.',
+    legacy: 'Creó las líneas temporales que hoy existen.',
+    rasgo: 'Halo de engranajes dorados y reloj que muestra la Hora Verdadera',
+    poder: 'Controlar el tiempo',
+    variantes: [],
+    portrait: null,
+    line_id: null,
+    relations: [],
+  },
+];
+
+// ─────────────────────────────────────────────────────────────
+//  Almacenamiento local (solo personajes creados por el usuario)
+//  Los personajes base viven en src/data.js y public/data/.
 // ─────────────────────────────────────────────────────────────
 
 export const STORAGE_KEY = 'horarium.characters.v1';
-
-function cleanText(value, maxLength) {
-  return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, maxLength) : '';
-}
-
-function cleanMultiline(value, maxLength) {
-  return typeof value === 'string'
-    ? value.replace(/\r\n/g, '\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, maxLength)
-    : '';
-}
-
-export function normalizeCharacter(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  const name = cleanText(raw.name, 42);
-  if (!name) return null;
-
-  const createdAt = Number.isFinite(Date.parse(raw.createdAt)) ? raw.createdAt : new Date().toISOString();
-  return {
-    id: typeof raw.id === 'string' && raw.id ? raw.id : createId(),
-    name,
-    epithet: cleanText(raw.epithet, 64),
-    archetype: ARCHETYPES[raw.archetype] ? raw.archetype : 'soberano',
-    era: ERAS.includes(raw.era) ? raw.era : ERAS[3],
-    sigil: SIGILS[raw.sigil] ? raw.sigil : 'sol',
-    story: cleanMultiline(raw.story, 700),
-    legacy: cleanMultiline(raw.legacy, 260),
-    createdAt,
-  };
-}
 
 export function createId() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -224,21 +261,22 @@ export function createId() {
   return `alma-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export function loadCharacters() {
+export function readStoredCharacters() {
   try {
+    if (typeof window === 'undefined' || !window.localStorage) return [];
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.map(normalizeCharacter).filter(Boolean);
+    return Array.isArray(parsed) ? parsed : [];
   } catch (error) {
     console.warn('HORARIUM: no se pudo leer el archivo local.', error);
     return [];
   }
 }
 
-export function saveCharacters(characters) {
+export function writeStoredCharacters(characters) {
   try {
+    if (typeof window === 'undefined' || !window.localStorage) return false;
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(characters));
     return true;
   } catch (error) {

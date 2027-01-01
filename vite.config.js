@@ -1,21 +1,25 @@
 import { defineConfig } from 'vite';
 import { resolve } from 'node:path';
 
+const rawBase = process.env.BASE_PATH || '/Horadium/';
+const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+
 export default defineConfig({
+  base,
   server: {
-    // En desarrollo (`npm run dev`, puerto 5173) la API se delega al servidor
-    // Node de `npm start` (puerto 4173), que también sirve la compilación.
-    proxy: {
-      '/api': { target: 'http://127.0.0.1:4173', changeOrigin: false },
-    },
+    host: '0.0.0.0',
+    port: 5173,
+  },
+  preview: {
+    host: '0.0.0.0',
+    port: 4173,
   },
   build: {
+    outDir: 'dist',
+    emptyOutDir: true,
+    sourcemap: false,
     rollupOptions: {
-      input: {
-        main: resolve(import.meta.dirname, 'index.html'),
-        admin: resolve(import.meta.dirname, 'admin.html'),
-        login: resolve(import.meta.dirname, 'login.html'),
-      },
+      input: resolve(import.meta.dirname, 'index.html'),
     },
   },
 });
